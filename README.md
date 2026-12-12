@@ -12,6 +12,8 @@ Model: [Hatsune Miku (YYB Default)](https://steamcommunity.com/sharedfiles/filed
 
 ## Installation and migration
 
+> Use **English folder names** throughout the game path, such as `D:\Games\MateEngine`. If any folder in the path contains Chinese characters, v0.2.2 may fail to load and pressing **H** may do nothing.
+
 Download the `With-BepInEx` archive, exit the game, and extract everything beside `MateEngineX.exe`. When upgrading from 0.1.x, run `Run-OldVersionMigration.cmd`. Start the game and press **H** to open the player.
 
 For later updates to an existing compatible BepInEx installation, use the smaller plugin archive. See [installation instructions](docs/user/INSTALL_0.2.md). Supported hosts are Windows x64 MateEngine GitHub 3.3 and Steam 3.4.

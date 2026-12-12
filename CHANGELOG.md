@@ -2,6 +2,8 @@
 
 ## v0.2.2
 
+> Use **English folder names** throughout the game path, such as `D:\Games\MateEngine`. If any folder in the path contains Chinese characters, v0.2.2 may fail to load and pressing **H** may do nothing.
+
 - Clear lingering avatar expressions, such as a blink or lip shape, before the dance starts. Restore the host's expression state when playback stops.
 - Read VMD camera curve control points in the correct order to reduce stutter in densely keyed camera moves such as 404. Existing dance packages work as-is.
 - Remove the keep-upright option so VMD motions retain authored pitch and roll. Facing lock remains available.

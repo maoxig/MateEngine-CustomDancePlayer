@@ -12,6 +12,8 @@ v0.2.0 加入了 VMD 舞蹈包、导入与制作页面，以及完整／迷你�
 
 ## 安装与迁移
 
+> 建议将游戏安装在**全英文路径**下，例如 `D:\Games\MateEngine`。游戏目录或任一上级目录含中文时，v0.2.2 可能无法加载播放器，按 **H** 也没有反应。
+
 推荐下载文件名带 `With-BepInEx` 的整合包，退出游戏，把全部内容解压到 `MateEngineX.exe` 同级。安装过旧版 0.1.x 用户第一次安装时需要再双击 `Run-OldVersionMigration.cmd`（其他玩家不需执行），完成后正常启动游戏，按 **H** 打开播放器。
 
 已经安装过这套 BepInEx 的用户，后续更新可以使用较小的插件包。详见 [安装说明](docs/user/INSTALL_0.2.md)，或者下载整合包并覆盖安装就行。适用版本为 Windows x64 的 MateEngine GitHub 3.3 和 Steam 3.4。
