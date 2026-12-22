@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
@@ -39,6 +39,10 @@ public partial class DanceAudit : BaseUnityPlugin
    Environment.GetCommandLineArgs().Contains("--cdp-morph-audit") ? MorphOnly() :
    Environment.GetCommandLineArgs().Contains("--cdp-expression-audit") ? LegacyMorphOnly() :
    Environment.GetCommandLineArgs().Contains("--cdp-motion-pair-audit") ? MotionPairOnly() :
+   Environment.GetCommandLineArgs().Contains("--cdp-first") ? FirstInstall() :
+   Environment.GetCommandLineArgs().Contains("--cdp-recovery") ? RecoveryChecks() :
+   Environment.GetCommandLineArgs().Contains("--cdp-edge") ? PlaybackEdges() :
+   Environment.GetCommandLineArgs().Contains("--cdp-x4") ? X4Only() :
    Environment.GetCommandLineArgs().Contains("--cdp-menus-audit") ? NativeMenusOnly() :
    Environment.GetCommandLineArgs().Contains("--cdp-continuity-audit") ? ContinuityOnly() :
    Environment.GetCommandLineArgs().Contains("--cdp-refresh-audit") ? RefreshOnly() :
@@ -258,14 +262,14 @@ public partial class DanceAudit : BaseUnityPlugin
   Record("native-only-even-old-false",core.CurrentVmdPlayer!=null&&core.CurrentVmdPlayer.IsLoaded,core.LastError);
   string motion=ui.resourceManager.CurrentVmdPath,audio=ui.resourceManager.CurrentVmdAudioPath;string camera=ui.resourceManager.CurrentVmdOverlayPaths.FirstOrDefault(path=>{var info=Maoxig.VmdDanceStudio.VmdInspector.Inspect(path);return info.CameraKeys>0&&info.BoneKeys==0;});core.StopPlay();
   var draft=new Maoxig.VmdDanceStudio.VmdDanceDraft{Id="composer-sync-audit",Title="同步测试 Sync preview",MotionVmd=motion,AudioFile=audio,PositionScale=0.08f};
-  DanceLocale.Set("zh-CN");ui.Window.SetTab("import");yield return null;var composer=ui.Window.GetComponentInChildren<DanceComposerPanel>(true);composer.RestoreDraft(draft);Button(composer.transform,"composer.validate").onClick.Invoke();Record("composer-valid-tracks",composer.GetComponentsInChildren<Text>().Any(t=>t.text.StartsWith(DanceLocale.T("composer.valid"))));
-  if(camera!=null){draft.MotionVmd=camera;composer.RestoreDraft(draft);Button(composer.transform,"composer.validate").onClick.Invoke();Record("camera-cannot-be-body",composer.GetComponentsInChildren<Text>().Any(t=>t.text.StartsWith(DanceLocale.T("composer.invalid"))));draft.MotionVmd=motion;composer.RestoreDraft(draft);}
+  DanceLocale.Set("zh-CN");ui.Window.SetTab("import");yield return null;var composer=ui.Window.GetComponentInChildren<DanceComposerPanel>(true);composer.RestoreDraft(draft);Button(composer.transform,"composer.validate").onClick.Invoke();yield return new WaitForEndOfFrame();yield return null;yield return new WaitForEndOfFrame();Record("composer-valid-tracks",composer.GetComponentsInChildren<Text>().Any(t=>t.text.StartsWith(DanceLocale.T("composer.valid"))));
+  if(camera!=null){draft.MotionVmd=camera;composer.RestoreDraft(draft);Button(composer.transform,"composer.validate").onClick.Invoke();yield return null;yield return new WaitForEndOfFrame();Record("camera-cannot-be-body",composer.GetComponentsInChildren<Text>().Any(t=>t.text.StartsWith(DanceLocale.T("composer.invalid"))));draft.MotionVmd=motion;composer.RestoreDraft(draft);}
   yield return Capture("zh-CN-composer-basic");
   var help=composer.transform.Find("Composer").GetComponentsInChildren<Button>().First(b=>b.GetComponentInChildren<Text>().text=="?");var tooltip=help.GetComponent<DanceTooltip>();var pointer=new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current){position=RectTransformUtility.WorldToScreenPoint(ui.Window.Canvas.worldCamera,help.transform.position)};tooltip.OnPointerEnter(pointer);yield return new WaitForSecondsRealtime(0.3f);Canvas.ForceUpdateCanvases();Record("tooltip-visible-unclipped",tooltip.Hint.activeInHierarchy&&tooltip.Hint.transform.parent==ui.Window.Canvas.transform);yield return Capture("zh-CN-composer-help");tooltip.OnPointerExit(pointer);
   Button(composer.transform,"composer.preview").onClick.Invoke();deadline=Time.realtimeSinceStartup+15;while(core.IsLoading&&Time.realtimeSinceStartup<deadline)yield return null;Record("composer-preview-owned",core.IsPlaying&&composer.PreviewResourceId==core.CurrentResourceId&&core.CurrentVmdPlayer!=null,new{id=core.CurrentResourceId,composer.PreviewResourceId,error=core.LastError});
   composer.GetComponentsInChildren<Button>(true).First(b=>b.name=="PreviewPause").onClick.Invoke();Record("preview-pause-button",core.Paused);core.Seek(5f/core.Duration);yield return new WaitForEndOfFrame();string previewId=core.CurrentResourceId;float poseTime=core.PlaybackTime;int packageCount=Directory.GetFiles(Path.Combine(ui.resourceManager.LibraryFolder,"VmdComposer"),"*.vmdance").Length;var offset=composer.GetComponentsInChildren<InputField>(true).First(i=>i.name=="AudioOffsetInput");
-  composer.GetComponentsInChildren<Button>(true).First(b=>b.name=="SyncEarlier").onClick.Invoke();yield return new WaitForEndOfFrame();Record("audio-earlier-live",Math.Abs(ui.resourceManager.CurrentVmdAudioOffsetSeconds+0.1f)<0.0001f&&Math.Abs(ui.avatarHelper.CurrentAudioSource.time-(poseTime+0.1f))<0.15f&&core.Paused&&core.CurrentResourceId==previewId,new{time=core.PlaybackTime,audioTime=ui.avatarHelper.CurrentAudioSource.time,offset=ui.resourceManager.CurrentVmdAudioOffsetSeconds});
-  var later=composer.GetComponentsInChildren<Button>(true).First(b=>b.name=="SyncLater");later.onClick.Invoke();later.onClick.Invoke();yield return new WaitForEndOfFrame();Record("audio-later-live",Math.Abs(ui.resourceManager.CurrentVmdAudioOffsetSeconds-0.1f)<0.0001f&&Math.Abs(ui.avatarHelper.CurrentAudioSource.time-(poseTime-0.1f))<0.15f&&core.Paused);
+  composer.GetComponentsInChildren<Button>(true).First(b=>b.name=="SyncEarlier").onClick.Invoke();yield return new WaitForEndOfFrame();Record("audio-earlier-live",Math.Abs(ui.resourceManager.CurrentVmdAudioOffsetSeconds+0.1f)<0.0001f&&Math.Abs(DanceAudioPosition.Read(ui.avatarHelper.CurrentAudioSource)-(poseTime+0.1f))<0.15f&&core.Paused&&core.CurrentResourceId==previewId,new{time=core.PlaybackTime,audioTime=DanceAudioPosition.Read(ui.avatarHelper.CurrentAudioSource),offset=ui.resourceManager.CurrentVmdAudioOffsetSeconds});
+  var later=composer.GetComponentsInChildren<Button>(true).First(b=>b.name=="SyncLater");later.onClick.Invoke();later.onClick.Invoke();yield return new WaitForEndOfFrame();Record("audio-later-live",Math.Abs(ui.resourceManager.CurrentVmdAudioOffsetSeconds-0.1f)<0.0001f&&Math.Abs(DanceAudioPosition.Read(ui.avatarHelper.CurrentAudioSource)-(poseTime-0.1f))<0.15f&&core.Paused);
   composer.GetComponentsInChildren<Button>(true).First(b=>b.name=="SyncReset").onClick.Invoke();Record("audio-reset",ui.resourceManager.CurrentVmdAudioOffsetSeconds==0f&&composer.CaptureDraft().AudioOffsetSeconds==0f);Record("sync-no-repacking",Directory.GetFiles(Path.Combine(ui.resourceManager.LibraryFolder,"VmdComposer"),"*.vmdance").Length==packageCount);
   offset.text="NaN";offset.onEndEdit.Invoke("NaN");Record("audio-invalid-no-change",ui.resourceManager.CurrentVmdAudioOffsetSeconds==0f);offset.text="0";
   ui.Window.SetMiniMode(true);yield return null;ui.Window.SetMiniMode(false);ui.Window.SetTab("import");yield return null;composer=ui.Window.GetComponentInChildren<DanceComposerPanel>(true);composer.GetComponentsInChildren<Button>(true).First(b=>b.name=="SyncEarlier").onClick.Invoke();Record("sync-survives-mini",composer.PreviewResourceId==previewId&&Math.Abs(ui.resourceManager.CurrentVmdAudioOffsetSeconds+0.1f)<0.0001f);
@@ -286,9 +290,24 @@ public partial class DanceAudit : BaseUnityPlugin
   Record("mixed-overrides-and-unknown",merged.MorphFrames.Any(m=>m.MorphName=="あ"&&Math.Abs(m.Weight-0.9f)<0.001f)&&merged.MorphFrames.Any(m=>m.MorphName=="独自モーフ")&&merged.CameraFrames[0].Distance==50&&merged.LightFrames.Count==main.LightFrames.Count&&merged.SelfShadowFrames.Count==main.SelfShadowFrames.Count);
   var suggested=Maoxig.VmdDanceStudio.VmdWorkspaceScanner.Suggest(Maoxig.VmdDanceStudio.VmdWorkspaceScanner.Scan(fixtures).First(g=>g.HasMotion));Record("mixed-auto-no-duplicate-tracks",suggested.FaceVmd==null&&suggested.LipVmd==null&&suggested.CameraVmd==null&&suggested.AdditionalVmdFiles.Count==0);
   var inspected=Maoxig.VmdDanceStudio.VmdInspector.Inspect(mainPath);Record("inspector-japanese-names",inspected.MorphNames.Contains("あ")&&inspected.BoneNames.Any(n=>n=="センター"||n=="上半身"||n=="下半身"));int morphCount=inspected.MorphKeys>int.MaxValue?0:(int)inspected.MorphKeys;inspected.BoneNames.Clear();Record("inspector-cache-isolation",Maoxig.VmdDanceStudio.VmdInspector.Inspect(mainPath).BoneNames.Count>0);main.MorphFrames.Add(new VmdMorphKeyframe{MorphName="追加モーフ",FrameNumber=0,Weight=0.3f});File.WriteAllBytes(mainPath,VmdWriter.Write(main));Record("inspector-cache-invalidation",Maoxig.VmdDanceStudio.VmdInspector.Inspect(mainPath).MorphKeys==morphCount+1);
-  var core=ui.playerCore;var composer=ui.Window.GetComponentInChildren<DanceComposerPanel>(true);draft.FaceVmd=draft.LipVmd=draft.CameraVmd=null;composer.RestoreDraft(draft);Record("mixed-ui-recognizes-embedded",composer.GetComponentsInChildren<Text>().Any(t=>t.text.Contains(DanceLocale.T("composer.track.morph"))&&t.text.Contains(DanceLocale.T("composer.track.camera"))));yield return Capture("zh-CN-mixed-main-tracks");Button(composer.transform,"composer.preview").onClick.Invoke();float deadline=Time.realtimeSinceStartup+15;while(core.IsLoading&&Time.realtimeSinceStartup<deadline)yield return null;
+  var core=ui.playerCore;var composer=ui.Window.GetComponentInChildren<DanceComposerPanel>(true);draft.FaceVmd=draft.LipVmd=draft.CameraVmd=null;composer.RestoreDraft(draft);Record("mixed-ui-recognizes-embedded",composer.GetComponentsInChildren<Text>().Any(t=>t.text.Contains(DanceLocale.T("composer.track.lip"))&&t.text.Contains(DanceLocale.T("composer.track.expression"))&&t.text.Contains(DanceLocale.T("composer.track.camera"))));yield return Capture("zh-CN-mixed-main-tracks");Button(composer.transform,"composer.preview").onClick.Invoke();float deadline=Time.realtimeSinceStartup+15;while(core.IsLoading&&Time.realtimeSinceStartup<deadline)yield return null;
   bool ready=core.CurrentVmdPlayer!=null&&core.CurrentVmdPlayer.IsLoaded;Record("mixed-main-native-track-playback",ready&&core.CurrentVmdPlayer.Motion.MorphFrames.Any(m=>m.MorphName=="あ")&&core.CurrentVmdPlayer.Motion.CameraFrames.Count>0&&core.CurrentVmdPlayer.BoundMorphCount>0,new{ready,bound=core.CurrentVmdPlayer?.BoundMorphCount,error=core.LastError});
-  if(ready){core.TogglePause();core.Seek(0);yield return new WaitForEndOfFrame();var bindings=core.CurrentVmdPlayer.GetType().GetField("morphBindings",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(core.CurrentVmdPlayer) as IEnumerable;float peak=0;int count=0;foreach(object binding in bindings){var type=binding.GetType();var names=(List<string>)type.GetField("MorphNames").GetValue(binding);if(!names.Contains("あ"))continue;var renderer=(SkinnedMeshRenderer)type.GetField("Renderer").GetValue(binding);int index=(int)type.GetField("BlendShapeIndex").GetValue(binding);peak=Math.Max(peak,renderer.GetBlendShapeWeight(index));count++;}Record("mixed-main-lip-rendered",count>0&&peak>1,new{count,peak});yield return Capture("mixed-main-expression-rendered");}
+  if(ready){core.TogglePause();core.Seek(0);yield return new WaitForEndOfFrame();
+   var lips = VmdExpressionBindings.Create(ui.avatarHelper.CurrentAnimator, new[]{"あ"});
+   float peak = 0;
+   int count = 0;
+   foreach(var renderer in ui.avatarHelper.CurrentAnimator.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+   {
+    if (!renderer.sharedMesh || !lips.HasRenderer(renderer)) continue;
+    for(int i=0; i<renderer.sharedMesh.blendShapeCount; ++i)
+    {
+     string name = renderer.sharedMesh.GetBlendShapeName(i);
+     if (!VmdMorphNameMatcher.IsMatch(name,"あ") && name!="x Ah") continue;
+     peak = Math.Max(peak,renderer.GetBlendShapeWeight(i));
+     count++;
+    }
+   }
+   Record("mixed-main-lip-rendered",count>0&&peak>1,new{count,peak});yield return Capture("mixed-main-expression-rendered");}
   core.StopPlay();
  }
  private IEnumerator SupportOnly()
@@ -721,7 +740,7 @@ public partial class DanceAudit : BaseUnityPlugin
  private float RotationDifference(Quaternion a, Quaternion b) => Math.Abs(a.x-b.x)+Math.Abs(a.y-b.y)+Math.Abs(a.z-b.z)+Math.Abs(a.w-b.w);
  private float VectorAngle(Vector3 a,Vector3 b){float denominator=(float)Math.Sqrt(a.sqrMagnitude*b.sqrMagnitude);if(denominator<0.000001f)return 0;return (float)(Math.Acos(Mathf.Clamp(Vector3.Dot(a,b)/denominator,-1,1))*180/Math.PI);}
  private float MatrixDifference(Matrix4x4 a,Matrix4x4 b){float total=0;for(int row=0;row<4;row++)for(int column=0;column<4;column++)total+=Math.Abs(a[row,column]-b[row,column]);return total;}
- private string OutputDirectory()=>Path.GetFullPath(Path.Combine(Paths.GameRootPath,"..",Paths.GameRootPath.IndexOf("steam-3.4",StringComparison.OrdinalIgnoreCase)>=0?"steam34-runtime":"runtime9"));
+ private string OutputDirectory()=>Environment.GetCommandLineArgs().Contains("--cdp-isolated-output") ? Path.Combine(Paths.GameRootPath,"TestOutput") : Path.GetFullPath(Path.Combine(Paths.GameRootPath,"..",Paths.GameRootPath.IndexOf("steam-3.4",StringComparison.OrdinalIgnoreCase)>=0?"steam34-runtime":"runtime9"));
  private IEnumerator CameraSwitchChecks()
  {
   var core=ui.playerCore;var camera=Camera.main;var position=camera.transform.position;var rotation=camera.transform.rotation;var fov=camera.fieldOfView;var projection=camera.projectionMatrix;var enabled=camera.enabled;
@@ -875,5 +894,5 @@ public partial class DanceAudit : BaseUnityPlugin
   var texture=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
   texture.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0);texture.Apply();File.WriteAllBytes(Path.Combine(output,name+".png"),texture.EncodeToPNG());Destroy(texture);
  }
- private void Save() { File.WriteAllText(Path.Combine(output,"results.json"),JsonConvert.SerializeObject(new { scope=Paths.GameRootPath.IndexOf("steam-3.4",StringComparison.OrdinalIgnoreCase)>=0?"Steam 3.4 isolated game; automated API and rendered-frame checks":"GitHub 3.3 isolated game; automated API and rendered-frame checks",results },Formatting.Indented)); }
+ private void Save() { File.WriteAllText(Path.Combine(output,"results.json"),JsonConvert.SerializeObject(new { scope=Path.GetFileName(Paths.GameRootPath)+" "+Application.version+" isolated game, automated API and rendered-frame checks",results },Formatting.Indented)); }
 }

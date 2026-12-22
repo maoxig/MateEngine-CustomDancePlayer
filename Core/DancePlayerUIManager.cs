@@ -196,16 +196,26 @@ namespace CustomDancePlayer
         public bool RefreshAndPlayPackage(string path)
         {
             RefreshDropdown(); var playlist = playerCore.playlistManager;
-            playlist.Search = ""; playlist.Format = ""; playlist.SetPlaylistType(DancePlaylistManager.PlaylistType.All); playlist.ApplyFilters();
+            playlist.Search = ""; playlist.Format = ""; playlist.SetPlaylistType(DancePlaylistManager.PlaylistType.All);
+            Window?.RefreshLibrary();
             var descriptor = resourceManager.Descriptors.Values.FirstOrDefault(d => System.IO.Path.GetFullPath(d.Path).Equals(System.IO.Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase));
             return descriptor != null && playerCore.PlayDanceByIndex(playlist.GetIndexByFile(descriptor.Id));
         }
         public void OnPlayPauseBtnClick()
         {
             if (playerCore.IsPlaying) { playerCore.TogglePause(); return; }
-            int index = playerCore.playlistManager.GetIndexByFile(DanceSettingsHandler.Instance.data.lastResourceId);
-            if (index < 0) index = DanceSettingsHandler.Instance.data.currentPlayIndex;
-            playerCore.PlayDanceByIndex(Math.Max(0, index));
+            PlaySelection();
+        }
+        private void PlaySelection()
+        {
+            var data = DanceSettingsHandler.Instance.data;
+            var playlist = playerCore.playlistManager;
+            int index = playlist.GetIndexByFile(data.lastResourceId);
+            // Only legacy settings without stable IDs use a saved numeric index.
+            if (index < 0 && string.IsNullOrEmpty(data.lastResourceId) &&
+                playlist.GetFileByIndex(data.currentPlayIndex) != null) index = data.currentPlayIndex;
+            if (playlist.CurrentPlaylistData.Count > 0)
+                playerCore.PlayDanceByIndex(Math.Max(0, index));
         }
         public void OnPlayStopBtnClick()
         {
@@ -216,13 +226,16 @@ namespace CustomDancePlayer
         public void AddMyUIToGameMenuList() { }
         public IEnumerator TryAutoPlay()
         {
+            int revision = playerCore.PlaybackRevision;
             yield return new WaitForSecondsRealtime(3);
             float timeout = Time.realtimeSinceStartup + 15;
             while ((!avatarHelper.IsAvatarAvailable() || resourceManager.IsRefreshing) && Time.realtimeSinceStartup < timeout) yield return null;
             if (!avatarHelper.IsAvatarAvailable() || resourceManager.IsRefreshing) yield break;
-            int index = playerCore.playlistManager.GetIndexByFile(DanceSettingsHandler.Instance.data.lastResourceId);
-            if (index < 0) index = DanceSettingsHandler.Instance.data.currentPlayIndex;
-            playerCore.PlayDanceByIndex(index);
+            if (revision != playerCore.PlaybackRevision || playerCore.IsPlaying ||
+                !DanceSettingsHandler.Instance.data.autoPlayOnStart) yield break;
+            var host = FindFirstObjectByType<AvatarDanceHandler>(FindObjectsInactive.Include);
+            if (host != null && MateDanceCatalog.Busy(host)) yield break;
+            PlaySelection();
         }
         private bool IsInTextInputState()
         {

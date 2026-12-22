@@ -40,8 +40,11 @@ namespace CustomDancePlayer
         }
 
         // Rebuilds the CurrentPlaylistData based on filters
+        internal int Revision { get; private set; }
+
         public void RefreshPlaylist()
         {
+            Revision++;
             CurrentPlaylistData.Clear();
             if (resourceManager == null || settingsHandler == null) return;
             List<string> allFiles = resourceManager.DanceFileList;
@@ -124,10 +127,10 @@ namespace CustomDancePlayer
             // If we are looking at Favorites, refresh the list immediately
             if (CurrentType == PlaylistType.Favorites)
             {
-                RefreshPlaylist();
+                ApplyFilters();
             }
         }
-        
+
         // Resolves index relative to CURRENT playlist to absolute file name
         public string GetFileByIndex(int index)
         {

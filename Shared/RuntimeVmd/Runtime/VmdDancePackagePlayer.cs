@@ -87,9 +87,7 @@ namespace Maoxig.RuntimeVmd
                     ownedAudioClip = DownloadHandlerAudioClip.GetContent(request);
                     TargetAudioSource.clip = ownedAudioClip;
                     TargetAudioSource.loop = MotionPlayer.Loop;
-                    TargetAudioSource.time = package.AudioOffsetSeconds < 0f
-                        ? Mathf.Clamp(-package.AudioOffsetSeconds, 0f, Mathf.Max(0f, ownedAudioClip.length - 0.001f))
-                        : 0f;
+                    DanceAudioPosition.Seek(TargetAudioSource, Mathf.Max(0f, -package.AudioOffsetSeconds));
                 }
             }
 

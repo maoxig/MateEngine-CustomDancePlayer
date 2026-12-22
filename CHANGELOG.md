@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.2.3-rc.2
+
+- Fixed the player failing to detect the character after the first-run tutorial. You can now play a dance as soon as the character appears.
+- Fixed playback, pause and seeking on MateEngine X4, which removed the audio position API used by X3. The same package still runs on X3.
+- Refresh the library to see VMD motions imported through X4, including the music and facial tracks matched by the game.
+- Switching players now stops the previous dance and soundtrack before loading the next one, even when both players select the same `.unity3d` bundle.
+- Press Play after scrubbing to the end while paused to restart both motion and music. Seeking back cancels the pending track change.
+- Fixed list errors after filtering, filters resetting when removing a favorite, and startup autoplay overriding manual playback.
+- Fixed new dance packages occasionally missing from the library during refresh. Replaced packages are reloaded and incomplete caches are rebuilt.
+
 ## v0.2.2
 
 > Use **English folder names** throughout the game path, such as `D:\Games\MateEngine`. If any folder in the path contains Chinese characters, v0.2.2 may fail to load and pressing **H** may do nothing.

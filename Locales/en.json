@@ -43,6 +43,8 @@
   "status.scanning": "Loading dance library…",
   "status.avatar": "Waiting for an avatar…",
   "error.avatar": "Select an avatar and a dance first.",
+  "error.missing": "Refresh the library",
+  "error.motion": "Check VMD or rig",
   "error.load": "Could not load this dance.",
   "error.vmd": "Could not load VMD: {0}",
   "error.detail": "Error: {0}",

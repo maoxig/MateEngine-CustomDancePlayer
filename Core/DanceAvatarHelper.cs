@@ -8,7 +8,7 @@ namespace CustomDancePlayer
     // Manages avatar-related components and audio setup
     public class DanceAvatarHelper : MonoBehaviour
     {
-        private const string MODEL_PARENT_NAME = "Model"; private const string CUSTOM_DANCE_AUDIO_NAME = "CustomDanceAudio"; private const string BODY_NAME = "Body";
+        private const string CUSTOM_DANCE_AUDIO_NAME = "CustomDanceAudio"; private const string BODY_NAME = "Body";
         private static readonly string[] MMDBlendshapeKeywords = { "まばたき", "あ", "い", "う", "え", "お" };
 
         public Mesh DummyBlendshapeMesh;
@@ -60,7 +60,6 @@ namespace CustomDancePlayer
         void Start()
         {
 
-            _modelParent = GameObject.Find(MODEL_PARENT_NAME);
             SetupAudioSource();
 
             _settingsHandler = DanceSettingsHandler.Instance;
@@ -103,7 +102,9 @@ namespace CustomDancePlayer
             GameObject soundFX = GameObject.Find("SoundFX");
             if (soundFX == null) return;
 
-            Transform audioTrans = soundFX.transform.Find(CUSTOM_DANCE_AUDIO_NAME);
+            // X4 may claim SoundFX/CustomDanceAudio when creating the official player.
+            string audioName = MateDanceCatalog.IsX4 ? "MaoxigDanceAudio" : CUSTOM_DANCE_AUDIO_NAME;
+            Transform audioTrans = soundFX.transform.Find(audioName);
             GameObject audioObj;
             if (audioTrans != null)
             {
@@ -111,7 +112,7 @@ namespace CustomDancePlayer
             }
             else
             {
-                audioObj = new GameObject(CUSTOM_DANCE_AUDIO_NAME);
+                audioObj = new GameObject(audioName);
                 audioObj.transform.SetParent(soundFX.transform, false);
             }
 
@@ -134,20 +135,23 @@ namespace CustomDancePlayer
         // Checks and updates the active avatar
         private void CheckAndUpdateCurrentAvatar()
         {
-            if (_modelParent == null) _modelParent = GameObject.Find(MODEL_PARENT_NAME);
-            if (_modelParent == null)
+            // During onboarding the real Model is inactive and ADS_ProxyRoot also
+            // has a child named Model. Bind to the loader even while it is hidden.
+            if (!_modelParent)
             {
-                ClearCurrentAvatar();
-                return;
+                var loader = FindFirstObjectByType<VRMLoader>(FindObjectsInactive.Include);
+                if (loader) _modelParent = loader.customModelOutput;
             }
             GameObject newAvatar = null;
-
-            foreach (Transform child in _modelParent.transform)
+            if (_modelParent && _modelParent.activeInHierarchy)
             {
-                if (child.gameObject.activeSelf && child.GetComponent<Animator>() != null)
+                foreach (Transform child in _modelParent.transform)
                 {
-                    newAvatar = child.gameObject;
-                    break;
+                    if (child.gameObject.activeInHierarchy && child.GetComponent<Animator>() != null)
+                    {
+                        newAvatar = child.gameObject;
+                        break;
+                    }
                 }
             }
 
@@ -160,7 +164,7 @@ namespace CustomDancePlayer
         // Updates avatar components and notifies core
         private void UpdateAvatarComponents(GameObject newAvatar)
         {
-            if (playerCore != null) playerCore.StopPlay();
+            if (playerCore != null && (playerCore.IsPlaying || playerCore.IsLoading)) playerCore.StopPlay();
             ClearCurrentAvatar();
 
             CurrentAvatar = null; CurrentAnimator = null; CurrentAvatarHips = null; TargetSMR = null;
@@ -182,10 +186,6 @@ namespace CustomDancePlayer
             SetupMMDCameraHierarchy();
             currentAvatarHeight = CalculateAvatarHeight();currentAvatarEyeHeight=CalculateAvatarEyeHeight();eyeHeightMeasured=currentAvatarHeight>0f;
             DefaultAnimatorController = CurrentAnimator.runtimeAnimatorController;
-            if (playerCore != null)
-            {
-                playerCore.StopPlay();
-            }
             SMRHandler.SetUpdateWhenOffscreen(CurrentAvatar, true);
 
             var proxy = CurrentAvatar.GetComponent<DancePlayerAvatarProxy>() ?? CurrentAvatar.AddComponent<DancePlayerAvatarProxy>();
@@ -470,6 +470,12 @@ namespace CustomDancePlayer
             {
                 sync.enabled = false;
             }
+        }
+
+        internal void ReleaseDanceController()
+        {
+            if (CurrentOverrideController != null) Destroy(CurrentOverrideController);
+            CurrentOverrideController = null;
         }
 
         // Sets up animation override controller

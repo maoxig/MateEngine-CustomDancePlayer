@@ -6,6 +6,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Core/DanceDescriptor.cs" Link="DanceDescriptor.cs" />
+    <Compile Include="../../Shared/RuntimeVmd/Runtime/VmdDancePackage.cs" Link="VmdDancePackage.cs" />
+    <Compile Include="../../Shared/RuntimeVmd/Runtime/RuntimeVmdJson.cs" Link="RuntimeVmdJson.cs" />
     <Reference Include="Newtonsoft.Json"><HintPath>$(GameManagedDir)/Newtonsoft.Json.dll</HintPath></Reference>
   </ItemGroup>
 </Project>

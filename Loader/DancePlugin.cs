@@ -8,11 +8,12 @@ using BepInEx;
 using HarmonyLib;
 using UnityEngine;
 
-[BepInPlugin("maoxig.customdanceplayer", "CustomDancePlayer", "0.2.2")]
+[BepInPlugin("maoxig.customdanceplayer", "CustomDancePlayer", "0.2.3")]
 public sealed class DancePlugin : BaseUnityPlugin
 {
     private object root;
     private static MethodInfo suppressDrag;
+    private static Action<object, int> beforeHostPlay;
     private static MethodInfo clearDragging;
     private static FieldInfo mouseHeld,dragLockTimer;
     private Harmony inputHarmony;
@@ -58,16 +59,29 @@ public sealed class DancePlugin : BaseUnityPlugin
         yield return null;
         root = bootstrap.GetMethod("Create").Invoke(null, new object[] { directory });
         suppressDrag=loaded.GetType("CustomDancePlayer.DancePlayerUIManager")?.GetMethod("SuppressHostDragAnimation");
-        var avatarController=AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a=>a.GetName().Name=="Assembly-CSharp")?.GetType("AvatarAnimatorController");
+        var host = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "Assembly-CSharp");
+        var avatarController = host?.GetType("AvatarAnimatorController");
         var update=avatarController?.GetMethod("Update",BindingFlags.Instance|BindingFlags.NonPublic);
         clearDragging=avatarController?.GetMethod("SetDragging",BindingFlags.Instance|BindingFlags.NonPublic);
         mouseHeld=avatarController?.GetField("mouseHeld",BindingFlags.Instance|BindingFlags.NonPublic);
         dragLockTimer=avatarController?.GetField("dragLockTimer",BindingFlags.Instance|BindingFlags.NonPublic);
         if(update!=null && suppressDrag!=null){inputHarmony=new Harmony("maoxig.customdanceplayer.input");inputHarmony.Patch(update,new HarmonyMethod(typeof(DancePlugin),nameof(AvatarUpdatePrefix)));}
+        if (host?.GetType("MateEngine.Mmd.VmdSong") != null)
+        {
+            var play = host.GetType("CustomDancePlayer.AvatarDanceHandler")?.GetMethod("PlayIndex", new[] { typeof(int) });
+            var handoff = loaded.GetType("CustomDancePlayer.DancePlayerCore")?.GetMethod("BeforeHostPlay");
+            if (play != null && handoff != null)
+            {
+                beforeHostPlay = (Action<object, int>)Delegate.CreateDelegate(typeof(Action<object, int>), handoff);
+                inputHarmony ??= new Harmony("maoxig.customdanceplayer.input");
+                inputHarmony.Patch(play, new HarmonyMethod(typeof(DancePlugin), nameof(HostPlayPrefix)));
+            }
+        }
         var build = loaded.GetCustomAttributes(typeof(AssemblyInformationalVersionAttribute), false)
             .OfType<AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "0.2";
         Logger.LogInfo("CustomDancePlayer " + build + " ready; loaded via BepInEx. Assembly=" + loaded.Location);
     }
+    private static void HostPlayPrefix(object __instance, int __0) => beforeHostPlay?.Invoke(__instance, __0);
     private static bool AvatarUpdatePrefix(object __instance)
     {
         if(suppressDrag==null || !(bool)suppressDrag.Invoke(null,null))return true;

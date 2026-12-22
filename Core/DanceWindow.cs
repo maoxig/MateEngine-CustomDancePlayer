@@ -14,6 +14,7 @@ namespace CustomDancePlayer
         private DancePlayerUIManager owner;
         private RectTransform panel, list;
         private DanceVirtualLibrary virtualList;
+        private InputField librarySearch;
         private GraphicRaycaster interaction;
         private GameObject library, settings, import, libraryTransport;
         private Text current, status, time, cameraScaleInfo;
@@ -70,7 +71,7 @@ namespace CustomDancePlayer
             if (composer != null) { savedDraft = composer.CaptureDraft() ?? savedDraft; savedPreviewResourceId=composer.PreviewResourceId; savedEditingPackagePath=composer.EditingPackagePath; }
             if (panel != null) { panel.gameObject.SetActive(false); Destroy(panel.gameObject); }
             if (composer != null) { composer.gameObject.SetActive(false); Destroy(composer.gameObject); }
-            composer = null; list = null; virtualList = null; library = settings = import = libraryTransport = null;
+            composer = null; list = null; virtualList = null; librarySearch = null; library = settings = import = libraryTransport = null;
             settingsBuilt = importBuilt = false;
             CancelKeyCapture();
             current = status = time = favoriteHint = cameraScaleInfo = null; play = playModeButton = favoriteButton = panelKeyButton = globalKeyButton = null; progress = null;
@@ -142,8 +143,11 @@ namespace CustomDancePlayer
         private void BuildLibrary()
         {
             var row = DanceUi.Row(library.transform,34);
-            var input = DanceUi.Input(row.transform, DanceLocale.T("library.search"), value => { owner.playerCore.playlistManager.Search = value; RefreshLibrary(); });
-            input.text = owner.playerCore.playlistManager.Search;
+            librarySearch = DanceUi.Input(row.transform, DanceLocale.T("library.search"), value => {
+                if (owner.playerCore.playlistManager.Search == value) return;
+                owner.playerCore.playlistManager.Search = value;
+                RefreshLibrary();
+            });
             DanceUi.Button(row.transform, DanceLocale.T("library.refresh"), owner.RefreshDropdownAsync, 68);
             DanceUi.Button(row.transform, DanceLocale.T("library.add"), ImportDance, 84, true);
             scopeButtons.Clear(); formatButtons.Clear();
@@ -159,7 +163,12 @@ namespace CustomDancePlayer
         public void RefreshLibrary()
         {
             if(virtualList==null)return;
-            owner.playerCore.playlistManager.ApplyFilters();virtualList.Refresh();UpdateLibraryFilterStyles();
+            var playlist = owner.playerCore.playlistManager;
+            if (librarySearch != null && librarySearch.text != playlist.Search) librarySearch.text = playlist.Search;
+            if (playlist.CurrentType != DancePlaylistManager.PlaylistType.Folder) folderIndex = -1;
+            playlist.ApplyFilters();
+            virtualList.Refresh();
+            UpdateLibraryFilterStyles();
         }
         private void SelectScope(DancePlaylistManager.PlaylistType type)
         {

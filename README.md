@@ -4,7 +4,7 @@
 
 This mod started as a way to play MMD dances converted for our 7 Days to Die VRoidMod in MateEngine. Dance playback later became part of MateEngine itself; this player continues to support the existing dance collection.
 
-Version 0.2.0 adds VMD dance packages, an import and creation page, and full and mini player views. Existing `.unity3d` dances remain supported. See [what changed since 0.1](CHANGELOG.md).
+MateEngine X4 can play VMD motions directly. Use Custom Dance Player to watch a dance with its original camera, package motion and music into a single `.vmdance` file, or favorite the current dance and switch playback modes in the mini player. [Changelog](CHANGELOG.md)
 
 ![Hatsune Miku dancing with the panel following her](docs/images/player-preview.gif)
 
@@ -12,11 +12,13 @@ Model: [Hatsune Miku (YYB Default)](https://steamcommunity.com/sharedfiles/filed
 
 ## Installation and migration
 
-> Use **English folder names** throughout the game path, such as `D:\Games\MateEngine`. If any folder in the path contains Chinese characters, v0.2.2 may fail to load and pressing **H** may do nothing.
+> Use **English folder names** throughout the game path, such as `D:\Games\MateEngine`. If any folder in the path contains Chinese characters, the player may fail to load and pressing **H** may do nothing.
 
 Download the `With-BepInEx` archive, exit the game, and extract everything beside `MateEngineX.exe`. When upgrading from 0.1.x, run `Run-OldVersionMigration.cmd`. Start the game and press **H** to open the player.
 
-For later updates to an existing compatible BepInEx installation, use the smaller plugin archive. See [installation instructions](docs/user/INSTALL_0.2.md). Supported hosts are Windows x64 MateEngine GitHub 3.3 and Steam 3.4.
+For later updates to an existing compatible BepInEx installation, use the smaller plugin archive. See [installation instructions](docs/user/INSTALL_0.2.md).
+
+Tested on Windows x64 with GitHub X3.3 and X4.0, and Steam X3.4 and X4.1-1. **Use v0.2.3-rc.2 or later on X4.** With v0.2.2 the panel may open but playback can fail.
 
 ## Using the player
 
@@ -25,6 +27,8 @@ For later updates to an existing compatible BepInEx installation, use the smalle
 ![Dance library](docs/images/library-en.png)
 
 Place dances in `MateEngineX_Data/StreamingAssets/CustomDances`; subfolders can organize your collection. You can also use **Add files** or open the dance folder from Settings. Refresh the library after adding files.
+
+After importing a VMD in X4 via **Mods → Load Mod**, wait for it to appear in the game's dance list and refresh the library here. The player uses the soundtrack and facial tracks paired by MateEngine. To add camera motion, select the original motion and camera files in **Import & create**.
 
 | Format | Description |
 | --- | --- |

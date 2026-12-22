@@ -138,6 +138,8 @@ namespace CustomDancePlayer
             foreach (var pair in snapshot.Descriptors) Descriptors[pair.Key] = pair.Value;
             foreach (var pair in snapshot.Paths) _paths[pair.Key] = pair.Value;
             foreach (var pair in snapshot.Packages) _packagesByListPath[pair.Key] = pair.Value;
+            try { MateDanceCatalog.Merge(Descriptors, _paths); }
+            catch (Exception error) { Debug.LogWarning("[CustomDancePlayer] MateEngine VMD catalog: " + error.Message); }
             DanceFileList.AddRange(Descriptors.Keys.OrderBy(path => path, StringComparer.OrdinalIgnoreCase));
         }
 
@@ -184,9 +186,24 @@ namespace CustomDancePlayer
             }
         }
 
+        // Recheck the actual selection before releasing either player's current dance.
+        // A package cache can outlive the original archive.
+        internal bool IsAvailable(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            if (!_packagesByListPath.TryGetValue(id, out var package))
+                return _paths.TryGetValue(id, out var path) && File.Exists(path);
+            return package.SourceIsCurrent() &&
+                (string.IsNullOrEmpty(package.AudioPath) || File.Exists(package.AudioPath)) &&
+                (string.IsNullOrEmpty(package.ReferencePmxPath) || File.Exists(package.ReferencePmxPath)) &&
+                File.Exists(package.ManifestPath) && File.Exists(package.PrimaryVmdPath) &&
+                (package.OverlayVmdPaths == null || package.OverlayVmdPaths.All(File.Exists));
+        }
+
         // Loads dance resource by file name
         public bool LoadDanceResource(string fileName)
         {
+            LastError = null;
             VmdDancePackageDescriptor package = null;
             bool isPackage = !string.IsNullOrEmpty(fileName) && _packagesByListPath.TryGetValue(fileName, out package);
             bool isMe = fileName != null && fileName.EndsWith(".me", StringComparison.OrdinalIgnoreCase);
@@ -233,6 +250,13 @@ namespace CustomDancePlayer
                 CurrentVmdOverlayPaths = VmdLayerFiles.ResolveOverlays(CurrentVmdPath,
                     message => Debug.LogWarning("[CustomDancePlayer] " + message));
                 CurrentVmdAudioPath = FindSidecarAudio(CurrentVmdPath);
+                if (Descriptors.TryGetValue(fileName, out var song))
+                {
+                    if (CurrentVmdAudioPath == null && File.Exists(song.MateAudio)) CurrentVmdAudioPath = song.MateAudio;
+                    if (song.MateOverlays != null && !VmdLayerFiles.TryGetManifestPath(CurrentVmdPath, out _))
+                        CurrentVmdOverlayPaths = CurrentVmdOverlayPaths.Concat(song.MateOverlays.Where(File.Exists))
+                            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                }
                 CurrentVmdReferencePmxPath = FindSidecarPmx(CurrentVmdPath);
                 Debug.Log("[CustomDancePlayer] Selected runtime VMD: " + CurrentVmdPath);
                 return true;

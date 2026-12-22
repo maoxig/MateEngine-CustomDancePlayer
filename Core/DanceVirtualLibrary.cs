@@ -12,6 +12,7 @@ namespace CustomDancePlayer
         private sealed class Row {public RectTransform rect;public Text title,format;public Button favorite,queue;public string id;}
         private readonly List<Row> rows=new List<Row>();
         private DancePlayerUIManager owner;private ScrollRect scroll;private RectTransform content;private Text empty;
+        private int revision = -1;
         private int first=-1,count=-1;private string selected;private float viewportHeight;
         public int RowCount => rows.Count;
         public void Initialize(DancePlayerUIManager ui,ScrollRect view)
@@ -22,15 +23,22 @@ namespace CustomDancePlayer
         }
         public void Refresh()
         {
+            SyncList();
+            Render();
+        }
+        private void SyncList()
+        {
+            revision=owner.playerCore.playlistManager.Revision;
             count=owner.playerCore.playlistManager.CurrentPlaylistData.Count;
             content.sizeDelta=new Vector2(0,Mathf.Max(64,count*RowStride));
             var pos=content.anchoredPosition;pos.y=Mathf.Clamp(pos.y,0,Mathf.Max(0,content.sizeDelta.y-scroll.viewport.rect.height));content.anchoredPosition=pos;
-            first=-1;Render();
+            first=-1;
         }
         private void LateUpdate() {if(scroll!=null)Render();}
         private void Render()
         {
             if(owner==null || count<0)return;
+            if (revision != owner.playerCore.playlistManager.Revision) SyncList();
             int start=Mathf.Clamp(Mathf.FloorToInt(content.anchoredPosition.y/RowStride),0,Mathf.Max(0,count-1));
             int poolTarget=Mathf.Max(0,Mathf.CeilToInt(scroll.viewport.rect.height/RowStride)+2);
             if(first==start&&selected==owner.playerCore.CurrentResourceId&&Mathf.Approximately(viewportHeight,scroll.viewport.rect.height)&&rows.Count>=poolTarget)return;

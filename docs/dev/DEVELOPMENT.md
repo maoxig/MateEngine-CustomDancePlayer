@@ -32,6 +32,19 @@
 
 用户舞蹈读取 `MateEngineX_Data/StreamingAssets/CustomDances`；官方 Mods 舞蹈入口单独保留。
 
+### 播放回归
+
+只在独立的 MEAudit 游戏、用户配置和舞蹈目录运行。启用 `--cdp-audit --cdp-isolated-output`，每次启动只选一个专项。结果写入游戏副本的 `TestOutput`。检查本轮日志中的完成标记和每条断言，避免误读上一次留下的 JSON。
+
+| 参数 | 检查内容 |
+| --- | --- |
+| `--cdp-first` | 全新配置和空库，环境变量 `CDP_FIRST_DANCE` 指向带音乐的 .vmdance。引导中尝试播放，点击跳过，再播放、隐藏面板、停播、清空库。 |
+| `--cdp-edge` | 四种格式快速切换，暂停、拖动、音频偏移、收藏、队列和切换模型。X4 可将 `CDP_TEST_PMX` 指向本机 PMX；切回默认模型前清除此变量。 |
+| `--cdp-recovery` | 并发刷新、损坏动作、原地替换舞蹈包、重试、迷你面板和自动播放。 |
+| `--cdp-x4` | 在 X4 导入原生 VMD，验证动作、表情、音频及同一 Unity 动画在两个播放器间的交接。 |
+
+除首次安装外，测试素材按 `Tests~/Integration` 各用例准备，不随插件分发。首次安装和已有用户升级分别检查。游戏引导会暂时隐藏角色，角色容器由 `VRMLoader.customModelOutput` 提供。按名称查找 `Model` 可能误选同名的代理节点。
+
 ## 文档
 
 公开变化统一写 [中文更新说明](../../CHANGELOG_zh.md) 与 [English changelog](../../CHANGELOG.md)，按 0.2 相比 0.1 汇总。字段格式见 [VMDANCE_FORMAT.md](VMDANCE_FORMAT.md)，翻译见 [LOCALIZATION.md](LOCALIZATION.md)。

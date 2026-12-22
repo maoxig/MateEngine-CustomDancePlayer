@@ -35,6 +35,24 @@ namespace Maoxig.RuntimeVmd
         public bool? FootIk { get; internal set; }
         public bool IsArchive { get; internal set; }
         public string ContentHash { get; internal set; }
+        private long sourceBytes, sourceTicks;
+
+        internal void CaptureSource(FileInfo source)
+        {
+            sourceBytes = source.Length;
+            sourceTicks = source.LastWriteTimeUtc.Ticks;
+        }
+
+        public bool SourceIsCurrent()
+        {
+            try
+            {
+                var file = new FileInfo(IsArchive ? SourcePath : ManifestPath);
+                return file.Exists && file.Length == sourceBytes && file.LastWriteTimeUtc.Ticks == sourceTicks;
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
     }
 
     /// <summary>
@@ -74,6 +92,23 @@ namespace Maoxig.RuntimeVmd
             }
         }
 
+        // Background discovery, manual refresh and composer preview can all open
+        // the same archive. Bound the number of gates regardless of library size.
+        private static readonly object[] CacheGates = Array.ConvertAll(new int[64], _ => new object());
+
+        private static VmdDancePackageDescriptor ReadCached(string directory, string marker, string source, string hash)
+        {
+            if (!File.Exists(marker) || !string.Equals(File.ReadAllText(marker).Trim(), hash, StringComparison.OrdinalIgnoreCase))
+                return null;
+            try
+            {
+                string manifest = FindSingleManifest(directory);
+                return ReadManifest(manifest, Path.GetDirectoryName(manifest), source, true, hash);
+            }
+            catch (FileNotFoundException) { return null; }
+            catch (InvalidDataException) { return null; }
+        }
+
         public static bool TryOpenArchive(string archivePath, string cacheRoot,
             out VmdDancePackageDescriptor package, out string error)
         {
@@ -84,46 +119,60 @@ namespace Maoxig.RuntimeVmd
             {
                 if (string.IsNullOrWhiteSpace(archivePath)) throw new ArgumentException("A .vmdance archive path is required.");
                 string source = Path.GetFullPath(archivePath);
-                if (!File.Exists(source)) throw new FileNotFoundException("Dance archive was not found.", source);
                 if (!Path.GetExtension(source).Equals(ArchiveExtension, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Dance archives must use the .vmdance extension.");
                 if (string.IsNullOrWhiteSpace(cacheRoot)) throw new ArgumentException("A package cache directory is required.");
 
+                var original = new FileInfo(source);
+                if (!original.Exists) throw new FileNotFoundException("Missing dance archive.", source);
                 string cache = Path.GetFullPath(cacheRoot);
                 Directory.CreateDirectory(cache);
                 string hash;
-                if (!TryReadSourceHash(cache, source, out hash))
+                if (!TryReadSourceHash(cache, original, out hash))
                 {
                     hash = ComputeSha256(source);
-                    TryWriteSourceHash(cache, source, hash);
+                    TryWriteSourceHash(cache, original, hash);
                 }
                 string cacheName = MakeSafeFileName(Path.GetFileNameWithoutExtension(source)) + "-" + hash.Substring(0, 16);
                 string destination = EnsureContainedPath(cache, Path.Combine(cache, cacheName));
                 string marker = Path.Combine(destination, ".vmdance.sha256");
 
-                if (Directory.Exists(destination) && File.Exists(marker) &&
-                    string.Equals(File.ReadAllText(marker).Trim(), hash, StringComparison.OrdinalIgnoreCase))
+                lock (CacheGates[StringComparer.OrdinalIgnoreCase.GetHashCode(destination) & (CacheGates.Length - 1)])
                 {
-                    string cachedManifest = FindSingleManifest(destination);
-                    package = ReadManifest(cachedManifest, Path.GetDirectoryName(cachedManifest), source, true, hash);
+                    var cached = ReadCached(destination, marker, source, hash);
+                    if (cached == null)
+                    {
+                        temporaryDirectory = EnsureContainedPath(cache, destination + ".tmp-" + Guid.NewGuid().ToString("N"));
+                        Directory.CreateDirectory(temporaryDirectory);
+                        ExtractSafely(source, temporaryDirectory);
+                        string temporaryManifest = FindSingleManifest(temporaryDirectory);
+                        ReadManifest(temporaryManifest, Path.GetDirectoryName(temporaryManifest), source, true, hash);
+                        File.WriteAllText(Path.Combine(temporaryDirectory, ".vmdance.sha256"), hash);
+
+                        var current = new FileInfo(source);
+                        if (!current.Exists || current.Length != original.Length || current.LastWriteTimeUtc != original.LastWriteTimeUtc)
+                            throw new IOException("Dance archive changed during extraction.");
+                        // A second game process may have published the complete entry.
+                        bool replaceIncomplete = Directory.Exists(destination);
+                        cached = ReadCached(destination, marker, source, hash);
+                        if (cached == null)
+                        {
+                            if (replaceIncomplete) Directory.Delete(destination, true);
+                            try
+                            {
+                                Directory.Move(temporaryDirectory, destination);
+                                temporaryDirectory = null;
+                            }
+                            catch (IOException) when (File.Exists(marker)) { }
+                            cached = ReadCached(destination, marker, source, hash);
+                            if (cached == null) throw new InvalidDataException("Incomplete dance cache.");
+                        }
+                    }
+                    cached.CaptureSource(original);
+                    if (!cached.SourceIsCurrent()) throw new IOException("Dance archive changed during loading.");
+                    package = cached;
                     return true;
                 }
-
-                temporaryDirectory = EnsureContainedPath(cache,
-                    destination + ".tmp-" + Guid.NewGuid().ToString("N"));
-                Directory.CreateDirectory(temporaryDirectory);
-                ExtractSafely(source, temporaryDirectory);
-                string temporaryManifest = FindSingleManifest(temporaryDirectory);
-                // Validate all manifest references before publishing the cache.
-                ReadManifest(temporaryManifest, Path.GetDirectoryName(temporaryManifest), source, true, hash);
-                File.WriteAllText(Path.Combine(temporaryDirectory, ".vmdance.sha256"), hash);
-
-                if (Directory.Exists(destination)) Directory.Delete(destination, true);
-                Directory.Move(temporaryDirectory, destination);
-                temporaryDirectory = null;
-                string manifest = FindSingleManifest(destination);
-                package = ReadManifest(manifest, Path.GetDirectoryName(manifest), source, true, hash);
-                return true;
             }
             catch (Exception exception)
             {
@@ -281,7 +330,7 @@ namespace Maoxig.RuntimeVmd
                 : new DirectoryInfo(root).Name;
             string id = string.IsNullOrWhiteSpace(data.Id) ? fallbackId : data.Id.Trim();
             if (string.IsNullOrWhiteSpace(id)) throw new InvalidDataException("The dance package id is empty.");
-            return new VmdDancePackageDescriptor
+            var package = new VmdDancePackageDescriptor
             {
                 FormatVersion = version,
                 Id = id,
@@ -309,6 +358,8 @@ namespace Maoxig.RuntimeVmd
                 IsArchive = isArchive,
                 ContentHash = contentHash
             };
+            if (!isArchive) package.CaptureSource(manifestInfo);
+            return package;
         }
 
         private static void ValidateCameraValue(float? value,string name,float maximum)
@@ -441,12 +492,11 @@ namespace Maoxig.RuntimeVmd
         // Keep the verified content hash while the source identity is unchanged.
         // A replaced or edited archive changes its length or UTC write timestamp and
         // is hashed again before its extracted cache can be reused.
-        private static bool TryReadSourceHash(string cacheRoot, string sourcePath, out string contentHash)
+        private static bool TryReadSourceHash(string cacheRoot, FileInfo source, out string contentHash)
         {
             contentHash = null;
             try
             {
-                FileInfo source = new FileInfo(sourcePath);
                 string indexPath = GetSourceHashIndexPath(cacheRoot, source.FullName);
                 if (!File.Exists(indexPath)) return false;
                 string[] lines = File.ReadAllLines(indexPath);
@@ -470,11 +520,10 @@ namespace Maoxig.RuntimeVmd
             }
         }
 
-        private static void TryWriteSourceHash(string cacheRoot, string sourcePath, string contentHash)
+        private static void TryWriteSourceHash(string cacheRoot, FileInfo source, string contentHash)
         {
             try
             {
-                FileInfo source = new FileInfo(sourcePath);
                 string indexPath = GetSourceHashIndexPath(cacheRoot, source.FullName);
                 File.WriteAllLines(indexPath, new[]
                 {

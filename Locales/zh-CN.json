@@ -43,6 +43,8 @@
   "status.scanning": "正在读取舞蹈库…",
   "status.avatar": "等待加载角色…",
   "error.avatar": "请先选择角色和舞蹈。",
+  "error.missing": "请刷新舞蹈库",
+  "error.motion": "请检查 VMD 或参考模型",
   "error.load": "无法加载此舞蹈。",
   "error.vmd": "无法加载 VMD：{0}",
   "error.detail": "错误：{0}",

@@ -10,6 +10,8 @@ namespace CustomDancePlayer
     public sealed class DanceDescriptor
     {
         public string Id, Path, Format, Title, Author;
+        internal string MateAudio { get; set; }
+        internal string[] MateOverlays { get; set; }
     }
 
     public static class OfficialDancePackage
