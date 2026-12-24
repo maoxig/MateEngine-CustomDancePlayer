@@ -148,7 +148,7 @@ namespace CustomDancePlayer
             motionInput = CreateTextRow(content, DanceLocale.T("composer.motion"), "VMD|*.vmd", null,"composer.motion.help");
             audioInput = CreateTextRow(content, DanceLocale.T("composer.audio"), "Audio|*.ogg;*.wav;*.mp3", null,"composer.audio.help");
             motionInput.gameObject.name="MotionInput";audioInput.gameObject.name="AudioInput";
-            motionSummary=DanceUi.Label(content,"",12);motionSummary.color=new Color(0.66f,0.69f,0.78f);DanceUi.Size(motionSummary.gameObject,-1,44);motionSummary.gameObject.SetActive(false);
+            motionSummary=DanceUi.Label(content,"",12);DanceTheme.Muted.Apply(motionSummary);DanceUi.Size(motionSummary.gameObject,-1,44);motionSummary.gameObject.SetActive(false);
             motionInput.onEndEdit.AddListener(_=>UpdateMotionSummary());
             syncSection=DanceUi.Node("AudioSync",content);var syncLayout=syncSection.AddComponent<VerticalLayoutGroup>();syncLayout.spacing=6;syncLayout.childControlHeight=syncLayout.childControlWidth=true;syncLayout.childForceExpandHeight=false;
             Section(syncSection.transform,"composer.step.sync","composer.offset.help");
@@ -202,8 +202,8 @@ namespace CustomDancePlayer
             SetPackageFootIk(null);
             var layers = CreateRow(content, 38); advancedRows.Add(layers);
             layersText = CreateText(layers.transform, "", 13, TextAnchor.MiddleLeft); layersText.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1;
-            var layerAdd=CreateButton(layers.transform, DanceLocale.T("composer.layers.add"), DanceUi.Surface, AddLayers);DanceUi.AttachTooltip(layerAdd,DanceLocale.T("composer.layers.help"),300,96);
-            CreateButton(layers.transform, DanceLocale.T("composer.clear"), DanceUi.Surface, ClearLayers); UpdateLayersText();
+            var layerAdd=CreateButton(layers.transform, DanceLocale.T("composer.layers.add"), AddLayers);DanceUi.AttachTooltip(layerAdd,DanceLocale.T("composer.layers.help"),300,96);
+            CreateButton(layers.transform, DanceLocale.T("composer.clear"), ClearLayers); UpdateLayersText();
             var credits = DanceUi.Node("CreditsSection", content); advancedRows.Add(credits);
             var creditsLayout=credits.AddComponent<VerticalLayoutGroup>();creditsLayout.spacing=6;
             creditsLayout.childControlWidth=creditsLayout.childControlHeight=true;creditsLayout.childForceExpandHeight=false;
@@ -219,7 +219,7 @@ namespace CustomDancePlayer
             creditsInput.textComponent.supportRichText=false;
             var creditsSize=creditsInput.GetComponent<LayoutElement>();creditsSize.minHeight=creditsSize.preferredHeight=112;creditsSize.flexibleWidth=1;
             var creditsHint=CreateText(creditsInput.transform,DanceLocale.T("composer.credits.placeholder"),12,TextAnchor.UpperLeft);
-            creditsHint.color=new Color(.53f,.58f,.70f);creditsHint.supportRichText=false;
+            DanceTheme.Muted.Apply(creditsHint);creditsHint.supportRichText=false;
             DanceUi.Stretch(creditsHint.rectTransform);creditsHint.rectTransform.offsetMin=new Vector2(8,2);creditsHint.rectTransform.offsetMax=new Vector2(-8,-2);
             creditsInput.placeholder=creditsHint;
             foreach (var row in advancedRows) row.SetActive(false);
@@ -242,7 +242,7 @@ namespace CustomDancePlayer
         {
             var header=DanceUi.Label(parent,DanceLocale.T(title),13);header.fontStyle=FontStyle.Bold;DanceUi.Size(header.gameObject,-1,25);
             if(description==null)return;
-            var help=DanceUi.Label(parent,DanceLocale.T(description),12);help.color=new Color(0.66f,0.69f,0.78f);DanceUi.Size(help.gameObject,-1,46);
+            var help=DanceUi.Label(parent,DanceLocale.T(description),12);DanceTheme.Muted.Apply(help);DanceUi.Size(help.gameObject,-1,46);
         }
 
         private bool IsOwnPreviewReady() { return !string.IsNullOrEmpty(PreviewResourceId)&&owner!=null&&owner.playerCore.IsPlaying&&!owner.playerCore.IsLoading&&owner.playerCore.CurrentResourceId==PreviewResourceId; }
@@ -496,7 +496,7 @@ namespace CustomDancePlayer
             for(int index=0;index<footIkButtons.Length;index++)
             {
                 bool selected=index==0&&!value.HasValue||index==1&&value==true||index==2&&value==false;
-                footIkButtons[index].GetComponent<Image>().color=selected?DanceUi.Accent:DanceUi.Surface;
+                DanceTheme.Select(footIkButtons[index],selected);
             }
         }
 
@@ -557,7 +557,7 @@ namespace CustomDancePlayer
         {
             GameObject root = new GameObject("Input", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(InputField), typeof(LayoutElement));
             root.transform.SetParent(parent, false);
-            root.GetComponent<Image>().color = DanceUi.Surface;
+            DanceTheme.Style(root.GetComponent<Image>(), DanceTheme.Field);
             LayoutElement size = root.GetComponent<LayoutElement>();
             size.minWidth = width > 0f ? width : 80f;
             size.preferredWidth = width > 0f ? width : 120f;
@@ -586,13 +586,13 @@ namespace CustomDancePlayer
             RectTransform boxRect = box.GetComponent<RectTransform>();
             boxRect.anchorMin = new Vector2(0f, 0.5f); boxRect.anchorMax = new Vector2(0f, 0.5f);
             boxRect.sizeDelta = new Vector2(20f, 20f); boxRect.anchoredPosition = new Vector2(12f, 0f);
-            box.GetComponent<Image>().color = new Color(0.25f, 0.31f, 0.43f, 1f);
+            DanceTheme.Style(box.GetComponent<Image>(), DanceTheme.Track);
             GameObject mark = new GameObject("Checkmark", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             mark.transform.SetParent(box.transform, false);
             RectTransform markRect = mark.GetComponent<RectTransform>();
             markRect.anchorMin = new Vector2(0.2f, 0.2f); markRect.anchorMax = new Vector2(0.8f, 0.8f);
             markRect.offsetMin = Vector2.zero; markRect.offsetMax = Vector2.zero;
-            mark.GetComponent<Image>().color = new Color(0.28f, 0.82f, 0.62f, 1f);
+            DanceTheme.Style(mark.GetComponent<Image>(), DanceTheme.Fill);
             Text text = CreateText(root.transform, label, 12, TextAnchor.MiddleLeft);
             RectTransform textRect = text.GetComponent<RectTransform>();
             textRect.anchorMin = Vector2.zero; textRect.anchorMax = Vector2.one;
@@ -603,11 +603,11 @@ namespace CustomDancePlayer
             return toggle;
         }
 
-        private Button CreateButton(Transform parent, string label, Color color, Action action)
+        private Button CreateButton(Transform parent, string label, Action action)
         {
             GameObject root = new GameObject(label, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
             root.transform.SetParent(parent, false);
-            root.GetComponent<Image>().color = color;
+            DanceTheme.Style(root.GetComponent<Image>(), DanceTheme.Button);
             LayoutElement size = root.GetComponent<LayoutElement>();
             size.minWidth = Mathf.Max(72f, label.Length * 9f + 20f);
             size.preferredHeight = 34f;
@@ -628,7 +628,7 @@ namespace CustomDancePlayer
             text.font = font;
             text.fontSize = Math.Max(11, size);
             text.raycastTarget = false;
-            text.color = Color.white;
+            DanceTheme.Text.Apply(text);
             text.alignment = anchor;
             text.horizontalOverflow = HorizontalWrapMode.Wrap;
             text.verticalOverflow = VerticalWrapMode.Truncate;

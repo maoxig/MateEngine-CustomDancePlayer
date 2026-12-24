@@ -38,6 +38,31 @@ namespace CustomDancePlayer
         private AvatarAnimatorController hostAnimator;
         private bool hostAnimatorWasEnabled;
         private float originalAnimatorSpeed;
+        private bool animatorWasEnabled;
+        // Some X4 builds retain Animator.speed's getter but strip its setter.
+        // Do not emit a reference to set_speed even in a conditional branch.
+        private static readonly System.Reflection.MethodInfo SetAnimatorSpeed =
+            typeof(Animator).GetProperty("speed")?.GetSetMethod();
+
+        private void SetAnimatorRunning(bool running)
+        {
+            if (!leasedAnimator) return;
+            if (SetAnimatorSpeed != null)
+                SetAnimatorSpeed.Invoke(leasedAnimator, new object[] { running ? 1f : 0f });
+            else
+                leasedAnimator.enabled = running;
+        }
+
+        private void RestoreAnimator()
+        {
+            if (!leasedAnimator) return;
+            leasedAnimator.runtimeAnimatorController = originalController;
+            if (SetAnimatorSpeed != null)
+                SetAnimatorSpeed.Invoke(leasedAnimator, new object[] { originalAnimatorSpeed });
+            else
+                leasedAnimator.enabled = animatorWasEnabled;
+            SetDanceFlag(false);
+        }
         private bool audioScheduled;
         private float pausedAudioTime;
         private static readonly System.Reflection.FieldInfo AnimatorFullPathHashField =
@@ -104,7 +129,7 @@ namespace CustomDancePlayer
         }
         public bool IsPlaying { get => DanceSettingsHandler.Existing != null && DanceSettingsHandler.Existing.data.isPlaying; set { if (DanceSettingsHandler.Existing != null) DanceSettingsHandler.Existing.data.isPlaying=value; } }
         public float Duration => native != null ? native.Duration : managed != null ? managed.Duration : resourceManager.CurrentAnimationClip != null ? resourceManager.CurrentAnimationClip.length : 0;
-        public float PlaybackTime => native != null ? native.PlaybackTime : managed != null ? managed.PlaybackTime : !IsPlaying ? 0 : Paused ? timeAtPause : Mathf.Max(0, Time.time - settings.data.audioStartTime);
+        public float PlaybackTime => IsLoading ? 0 : native != null ? native.PlaybackTime : managed != null ? managed.PlaybackTime : !IsPlaying ? 0 : Paused ? timeAtPause : Mathf.Max(0, Time.time - settings.data.audioStartTime);
         public bool IsLoading => loading != null;
         void Start() { InitPlayer(); }
         public void InitPlayer()
@@ -121,6 +146,7 @@ namespace CustomDancePlayer
             if (id == null) { LastError = DanceLocale.T("library.empty"); return false; }
             if (!avatarHelper.IsAvatarAvailable()) { LastError = DanceLocale.T("error.avatar"); return false; }
             if (!resourceManager.IsAvailable(id)) { LastError = DanceLocale.T("error.missing"); return false; }
+            var outgoing = IsPlaying ? DancePoseTransition.Capture(avatarHelper.CurrentAnimator) : null;
             StopPlay();
             // Release the official bundle before opening the same dance in Unity.
             official = FindFirstObjectByType<AvatarDanceHandler>(FindObjectsInactive.Include);
@@ -143,16 +169,35 @@ namespace CustomDancePlayer
                 Debug.LogException(error);
                 return false;
             }
+            CurrentResourceId = id; settings.data.currentPlayIndex = index; settings.data.lastResourceId = id;
+            leasedAnimator = avatarHelper.CurrentAnimator;
+            // Save the front view before any loading frame can run a follower.
             if (DanceBootstrap.Root != null)
             {
                 foreach (var follower in DanceBootstrap.Root.GetComponentsInChildren<DanceWindowFollower>(true)) if (follower.isEnabled) follower.BeginDanceTransition();
                 foreach (var keeper in DanceBootstrap.Root.GetComponentsInChildren<DanceCameraDistKeeper>(true)) if (keeper.enabled) keeper.BeginDanceTransition();
             }
-            CurrentResourceId = id; settings.data.currentPlayIndex = index; settings.data.lastResourceId = id;
-            leasedAnimator = avatarHelper.CurrentAnimator;
+            transition = outgoing;
+            IsPlaying = true; Paused = false; LastError = null; endQueued = false;
+            int ticket = ++generation;
+            var routine = StartCoroutine(StartSequence(ticket));
+            // A missing runtime can stop synchronously, before StartCoroutine returns.
+            if (ticket != generation || !IsPlaying) return false;
+            loading = routine;
+            DanceSettingsHandler.OnSettingChanged();
+            return true;
+        }
+        private DancePoseTransition transition;
+
+        private void BeginMotion()
+        {
+            // The host keeps animating while assets load. Only take the rig and
+            // face when we can sample frame zero and start the audio together.
+            transition = DancePoseTransition.Capture(leasedAnimator);
             originalScene = DanceSceneState.Capture(leasedAnimator);
             originalController = leasedAnimator.runtimeAnimatorController;
-            originalAnimatorSpeed = leasedAnimator.speed;
+            animatorWasEnabled = leasedAnimator.enabled;
+            if (SetAnimatorSpeed != null) originalAnimatorSpeed = leasedAnimator.speed;
             hostAnimator=leasedAnimator.GetComponent<AvatarAnimatorController>();
             if(hostAnimator!=null){hostAnimatorWasEnabled=hostAnimator.enabled;hostAnimator.enabled=false;}
             blendshapes = leasedAnimator.GetComponent<UniversalBlendshapes>();
@@ -173,19 +218,44 @@ namespace CustomDancePlayer
             }
             originalExpression.ClearHostFace(leasedAnimator);
             if (!resourceManager.IsVmdResource) { avatarHelper.PrepareBodyForDance(); if (avatarHelper.TargetSMR == null) avatarHelper.SetupDummyForDance(); avatarHelper.ResetMMDCameraHierarchy(); }
-            IsPlaying = true; Paused = false; LastError = null; endQueued = false;
-            int ticket = ++generation;
-            var routine = StartCoroutine(StartSequence(ticket));
-            // A missing runtime can stop synchronously, before StartCoroutine returns.
-            if (ticket != generation || !IsPlaying) return false;
-            loading = routine;
-            DanceSettingsHandler.OnSettingChanged();
-            return true;
         }
+
+        private IEnumerator WaitForAudio()
+        {
+            var clip = resourceManager.CurrentAudioClip;
+            if (clip)
+            {
+                if (clip.loadState == AudioDataLoadState.Unloaded)
+                {
+                    // Some legacy clips decode synchronously. Keep that long frame
+                    // out of the animator's first time step.
+                    float start = Time.realtimeSinceStartup;
+                    clip.LoadAudioData();
+                    if (Time.realtimeSinceStartup - start > .025f) yield return null;
+                }
+                float timeout = Time.realtimeSinceStartup + 2f;
+                while (clip && clip.loadState == AudioDataLoadState.Loading && Time.realtimeSinceStartup < timeout)
+                    yield return null;
+            }
+            float delay = Mathf.Clamp(settings.data.animationStartDelay, 0, 1);
+            if (delay > 0) yield return new WaitForSecondsRealtime(delay);
+        }
+
         private IEnumerator StartSequence(int ticket)
         {
             if (resourceManager.IsVmdResource)
             {
+                if (string.IsNullOrEmpty(resourceManager.CurrentVmdPath))
+                {
+                    yield return resourceManager.PrepareArchive();
+                    if (ticket != generation || !IsPlaying) yield break;
+                    if (string.IsNullOrEmpty(resourceManager.CurrentVmdPath))
+                    {
+                        LastError = resourceManager.LastError ?? DanceLocale.T("error.load");
+                        StopPlay();
+                        yield break;
+                    }
+                }
                 string error = null; var sync = uiManager.CameraSync;
                 if (settings.data.enableMMDCamera && sync != null) sync.PrepareSwitch();
                 Camera camera = settings.data.enableMMDCamera && sync != null ? sync.RenderCamera : null;
@@ -204,6 +274,9 @@ namespace CustomDancePlayer
                     Task<VmdNativePreparedData> prepareTask = null;
                     try { prepareTask = VmdNativePmxPlayer.PrepareCachedAsync(pmx, resourceManager.CurrentVmdPath, resourceManager.CurrentVmdOverlayPaths); }
                     catch (Exception exception) { error = exception.ToString(); }
+                    // Decode the sidecar concurrently with PMX/VMD preparation.
+                    if (prepareTask != null) yield return resourceManager.LoadVmdAudio();
+                    if (ticket != generation || !IsPlaying) yield break;
                     while (prepareTask != null && !prepareTask.IsCompleted)
                     {
                         if (ticket != generation || !IsPlaying) yield break;
@@ -227,7 +300,13 @@ namespace CustomDancePlayer
                                 }
                                 if (sessionTask.IsCanceled) error = "Native VMD session preparation was cancelled.";
                                 else if (sessionTask.IsFaulted) error = sessionTask.Exception.GetBaseException().ToString();
-                                else native.TryLoadPrepared(prepareTask.Result, sessionTask.Result, out error);
+                                else
+                                {
+                                    yield return WaitForAudio();
+                                    if (ticket != generation || !IsPlaying) yield break;
+                                    BeginMotion();
+                                    native.TryLoadPrepared(prepareTask.Result, sessionTask.Result, out error);
+                                }
                             }
                             finally
                             {
@@ -245,22 +324,28 @@ namespace CustomDancePlayer
                     Debug.LogError("[CustomDancePlayer] " + CurrentResourceId + ": " + (error ?? LastError));
                     StopPlay(); yield break;
                 }
-                leasedAnimator.speed = 0; SetDanceFlag(true); yield return resourceManager.LoadVmdAudio();
+                SetDanceFlag(true);
+                SetAnimatorRunning(false);
             }
-            else { avatarHelper.SetupAnimation(resourceManager.CurrentAnimationClip); leasedAnimator.speed = 0; }
-            if (ticket != generation || !IsPlaying) yield break;
-            var audio = avatarHelper.CurrentAudioSource;
-            if (audio != null && audio.clip != null)
+            else
             {
-                audio.volume = 0; audio.Play(); float timeout = Time.realtimeSinceStartup + 1;
-                while (DanceAudioPosition.Read(audio) < 0.05f && Time.realtimeSinceStartup < timeout && ticket == generation) yield return null;
-                if (ticket != generation) yield break;
-                audio.Stop(); avatarHelper.UpdateAudioVolume();
+                yield return resourceManager.PrepareBundle();
+                if (ticket != generation || !IsPlaying) yield break;
+                if (!resourceManager.CurrentAnimationClip)
+                {
+                    LastError = resourceManager.LastError ?? DanceLocale.T("error.load");
+                    StopPlay();
+                    yield break;
+                }
+                yield return WaitForAudio();
+                if (ticket != generation || !IsPlaying) yield break;
+                BeginMotion();
+                avatarHelper.SetupAnimation(resourceManager.CurrentAnimationClip);
             }
-            yield return new WaitForSecondsRealtime(Mathf.Clamp(settings.data.animationStartDelay, 0, 1));
-            if (ticket != generation || !IsPlaying) yield break;
+            var audio = avatarHelper.CurrentAudioSource;
+            avatarHelper.UpdateAudioVolume();
             settings.data.audioStartTime = Time.time;
-            if (native != null) native.Play(); else if (managed != null) managed.Play(); else leasedAnimator.speed = 1;
+            if (native != null) native.Play(); else if (managed != null) managed.Play(); else SetAnimatorRunning(true);
             if (audio != null && audio.clip != null)
             {
                 float offset = resourceManager.IsVmdResource ? resourceManager.CurrentVmdAudioOffsetSeconds : 0;
@@ -280,6 +365,17 @@ namespace CustomDancePlayer
             else if (!task.IsCompleted)
                 task.ContinueWith(completed => { if (completed.Status == TaskStatus.RanToCompletion) completed.Result.Dispose(); }, TaskScheduler.Default);
         }
+        private void LateUpdate()
+        {
+            // Native poses are written later and use the PoseApplied callback instead.
+            if (native == null || !native.IsLoaded) BlendTransition();
+        }
+
+        private void BlendTransition()
+        {
+            if (transition != null && !transition.Apply()) transition = null;
+        }
+
         void Update()
         {
             if (!IsPlaying || Paused || loading != null) return;
@@ -315,12 +411,13 @@ namespace CustomDancePlayer
             var audio = avatarHelper.CurrentAudioSource;
             if (!Paused)
             {
+                transition = null;
                 timeAtPause = PlaybackTime;
                 pausedAudioTime = DanceAudioPosition.Read(audio);
                 Paused = true;
                 native?.Pause();
                 managed?.Pause();
-                if (leasedAnimator != null) leasedAnimator.speed = 0;
+                if (leasedAnimator != null) SetAnimatorRunning(false);
                 audio?.Pause();
             }
             else
@@ -332,23 +429,23 @@ namespace CustomDancePlayer
                 Paused = false;
                 native?.Play();
                 managed?.Play();
-                if (native == null && managed == null && leasedAnimator != null) leasedAnimator.speed = 1;
+                if (native == null && managed == null && leasedAnimator != null)
+                {
+                    SetAnimatorRunning(true);
+                    // Re-enabling an Animator can reset its state on Unity 6.
+                    if (SetAnimatorSpeed == null) SeekLegacy(timeAtPause);
+                }
                 if (audio != null && audio.clip != null && !audioScheduled &&
                     timeAtPause - resourceManager.CurrentVmdAudioOffsetSeconds < audio.clip.length)
                     DanceAudioPosition.Resume(audio, pausedAudioTime);
             }
         }
-        public void Seek(float normalized)
+        private void SeekLegacy(float seconds)
         {
-            if (!CanSeek || float.IsNaN(normalized) || float.IsInfinity(normalized)) return;
-            float seconds = Mathf.Clamp01(normalized) * Duration;
-            endQueued = false;
-            native?.Seek(seconds, true);
-            if (native != null && !Paused && !native.IsPlaying && seconds < Duration) native.Play();
-            managed?.Seek(seconds, true);
-            if (native != null || managed != null) AfterVmdPose();
-            if (native == null && managed == null && leasedAnimator != null)
+            SetAnimatorRunning(true);
+            try
             {
+                if (SetAnimatorSpeed == null) leasedAnimator.Update(0f);
                 // The controller state is not guaranteed to be named like its
                 // override clip. Seek the active state hash so old .unity3d and
                 // official .me packages follow the progress bar consistently.
@@ -362,12 +459,29 @@ namespace CustomDancePlayer
                     if (fullPathHash is int value && value != 0) stateHash = value;
                 }
                 if (stateHash == 0) { LastError = DanceLocale.T("error.seek"); return; }
-                leasedAnimator.speed = 1f;
                 leasedAnimator.CrossFadeInFixedTime(stateHash, 0f, 0, seconds, 0f);
                 // A tiny evaluation step commits a zero-duration cross-fade in
                 // the stripped MateEngine Animator API before we freeze again.
                 leasedAnimator.Update(0.0001f);
-                leasedAnimator.speed = Paused ? 0f : 1f;
+            }
+            finally
+            {
+                if (Paused) SetAnimatorRunning(false);
+            }
+        }
+        public void Seek(float normalized)
+        {
+            if (!CanSeek || float.IsNaN(normalized) || float.IsInfinity(normalized)) return;
+            transition = null;
+            float seconds = Mathf.Clamp01(normalized) * Duration;
+            endQueued = false;
+            native?.Seek(seconds, true);
+            if (native != null && !Paused && !native.IsPlaying && seconds < Duration) native.Play();
+            managed?.Seek(seconds, true);
+            if (native != null || managed != null) AfterVmdPose();
+            if (native == null && managed == null && leasedAnimator != null)
+            {
+                SeekLegacy(seconds);
                 if (uiManager.CameraSync != null && uiManager.CameraSync.enabled)
                     uiManager.CameraSync.ApplyPose();
             }
@@ -413,7 +527,8 @@ namespace CustomDancePlayer
             if (native != null) { native.PoseApplied-=AfterVmdPose; native.Stop(); native.Unload(); native.enabled = false; native = null; }
             if (managed != null) { managed.PoseApplied-=AfterVmdPose; managed.Stop(); managed.enabled = false; managed = null; }
             if (avatarHelper != null && avatarHelper.CurrentAudioSource != null) avatarHelper.CurrentAudioSource.Stop();
-            if (leasedAnimator != null) { leasedAnimator.speed = originalAnimatorSpeed; leasedAnimator.runtimeAnimatorController = originalController; SetDanceFlag(false); }
+            transition = null;
+            if (originalScene != null) RestoreAnimator();
             if(hostAnimator!=null)hostAnimator.enabled=hostAnimatorWasEnabled;hostAnimator=null;
             if (blendshapes != null) blendshapes.enabled = originalBlendshapesEnabled;
             if (pmxFace != null) pmxFace.enabled = pmxFaceWasEnabled;
@@ -445,6 +560,7 @@ namespace CustomDancePlayer
         private void SetDanceFlag(bool value) { if (leasedAnimator != null) foreach (var p in leasedAnimator.parameters) if (p.name == "isDancing") { leasedAnimator.SetBool("isDancing", value); break; } }
         private void AfterVmdPose()
         {
+            BlendTransition();
             if(DanceBootstrap.Root!=null)
             {
                 bool authoredCamera = uiManager.CameraSync != null && uiManager.CameraSync.enabled && HasRuntimeCameraPose;

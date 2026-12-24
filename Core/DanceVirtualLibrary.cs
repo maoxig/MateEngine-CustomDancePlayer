@@ -9,7 +9,7 @@ namespace CustomDancePlayer
     {
         private const float RowStride = 40f;
         private const float RowHeight = 36f;
-        private sealed class Row {public RectTransform rect;public Text title,format;public Button favorite,queue;public string id;}
+        private sealed class Row {public RectTransform rect;public Text title,format;public Button favorite,queue,play;public string id;}
         private readonly List<Row> rows=new List<Row>();
         private DancePlayerUIManager owner;private ScrollRect scroll;private RectTransform content;private Text empty;
         private int revision = -1;
@@ -52,19 +52,26 @@ namespace CustomDancePlayer
                 var row=rows[i];row.rect.gameObject.SetActive(i<visible);if(i>=visible)continue;
                 row.id=playlist.CurrentPlaylistData[start+i];var item=owner.resourceManager.Descriptors[row.id];
                 row.rect.anchoredPosition=new Vector2(0,-(start+i)*RowStride);row.title.text="  "+item.Title;row.format.text="."+item.Format;
-                row.rect.GetComponent<Image>().color=row.id==selected?new Color(0.23f,0.22f,0.37f):DanceUi.Surface;
-                row.favorite.GetComponentInChildren<Text>().text=playlist.IsFavorite(row.id)?"★":"☆";
+                (row.id==selected ? DanceTheme.Button : DanceTheme.Card).Apply(row.rect.GetComponent<Image>());
+                DanceTheme.Select(row.play,row.id==selected);
+                var star=row.favorite.GetComponentInChildren<Text>();
+                bool saved=playlist.IsFavorite(row.id);
+                star.text=saved?"★":"☆";
+                (saved ? DanceTheme.Fill : DanceTheme.Muted).Apply(star);
                 row.queue.GetComponentInChildren<Text>().text=playlist.CurrentType==DancePlaylistManager.PlaylistType.Queue?"−":"+";
             }
         }
         private Row CreateRow()
         {
-            var go=DanceUi.Row(content,RowHeight);DanceUi.Image(go,DanceUi.Surface);var row=new Row{rect=go.GetComponent<RectTransform>()};
+            var go=DanceUi.Row(content,RowHeight);DanceUi.Image(go,DanceTheme.Card);var row=new Row{rect=go.GetComponent<RectTransform>()};
             row.rect.anchorMin=new Vector2(0,1);row.rect.anchorMax=Vector2.one;row.rect.pivot=new Vector2(0.5f,1);row.rect.sizeDelta=new Vector2(0,RowHeight);
             row.title=DanceUi.Label(go.transform,"",14);row.format=DanceUi.Label(go.transform,"",11,70);
             row.favorite=DanceUi.Button(go.transform,"☆",()=>{owner.playerCore.playlistManager.ToggleFavorite(row.id);owner.Window.RefreshLibrary();},36);
             row.queue=DanceUi.Button(go.transform,"+",()=>{var queue=DanceSettingsHandler.Instance.data.queue;if(owner.playerCore.playlistManager.CurrentType==DancePlaylistManager.PlaylistType.Queue)queue.Remove(row.id);else if(!queue.Contains(row.id))queue.Add(row.id);DanceSettingsHandler.OnSettingChanged();owner.Window.RefreshLibrary();},32);
-            DanceUi.Button(go.transform,DanceLocale.T("player.play"),()=>{owner.playerCore.PlayDanceByIndex(owner.playerCore.playlistManager.GetIndexByFile(row.id));owner.Window.RefreshLibrary();},72,true);
+            DanceTheme.Muted.Apply(row.format);
+            row.favorite.GetComponent<Image>().color=Color.clear;
+            row.queue.GetComponent<Image>().color=Color.clear;
+            row.play=DanceUi.Button(go.transform,DanceLocale.T("player.play"),()=>{owner.playerCore.PlayDanceByIndex(owner.playerCore.playlistManager.GetIndexByFile(row.id));owner.Window.RefreshLibrary();},72);
             return row;
         }
     }

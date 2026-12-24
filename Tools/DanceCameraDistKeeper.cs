@@ -39,7 +39,7 @@ public class DanceCameraDistKeeper : MonoBehaviour
     public void ApplyFollow()
     {
         if (DanceNativeMenus.IsOpen()) return;
-        if (_mainCamera == null || avatarHelper.CurrentAvatarHips == null || avatarHelper.playerCore == null || !avatarHelper.playerCore.IsPlaying) return;
+        if (_mainCamera == null || avatarHelper.CurrentAvatarHips == null || avatarHelper.playerCore == null || avatarHelper.playerCore.IsLoading || !avatarHelper.playerCore.IsPlaying) return;
 
 
         // Maintain fixed Z distance

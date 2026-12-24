@@ -45,7 +45,8 @@ namespace CustomDancePlayer
         public float? CurrentVmdPositionScale { get; private set; }
         public bool? CurrentVmdLoop { get; private set; }
         public bool? CurrentVmdFootIk { get; private set; }
-        public bool IsVmdResource => !string.IsNullOrEmpty(CurrentVmdPath);
+        private VmdDancePackageDescriptor pendingArchive;
+        public bool IsVmdResource => pendingArchive != null || !string.IsNullOrEmpty(CurrentVmdPath);
 
         //public RuntimeAnimatorController CurrentAnimatorCtrl { get; private set; }
         public List<string> DanceFileList { get; private set; } = new List<string>();
@@ -60,8 +61,7 @@ namespace CustomDancePlayer
             IsRefreshing = true;
             var watch = System.Diagnostics.Stopwatch.StartNew();
             LibrarySnapshot snapshot = ScanLibrary(GetDanceFolderPath(),
-                Path.Combine(Application.streamingAssetsPath, "Mods"),
-                Path.Combine(Application.temporaryCachePath, "RuntimeVmdPackages"));
+                Path.Combine(Application.streamingAssetsPath, "Mods"));
             watch.Stop();
             ApplySnapshot(snapshot);
             LastRefreshRanAsync = false;
@@ -70,16 +70,39 @@ namespace CustomDancePlayer
             LogWarnings(snapshot);
         }
 
-        public IEnumerator RefreshDanceFileListAsync()
+        public IEnumerator RefreshDanceFileListAsync() => RefreshDanceFileListAsync(null);
+
+        internal IEnumerator RefreshDanceFileListAsync(Action showFirstBatch)
         {
             int ticket = ++refreshGeneration;
             IsRefreshing = true;
             string danceRoot = GetDanceFolderPath();
             string officialRoot = Path.Combine(Application.streamingAssetsPath, "Mods");
-            string cacheRoot = Path.Combine(Application.temporaryCachePath, "RuntimeVmdPackages");
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            Task<LibrarySnapshot> task = Task.Run(() => ScanLibrary(danceRoot, officialRoot, cacheRoot));
-            while (!task.IsCompleted) yield return null;
+            // Manual refresh keeps the previous list usable until its replacement is ready.
+            var first = showFirstBatch != null && DanceFileList.Count == 0
+                ? new TaskCompletionSource<LibrarySnapshot>() : null;
+            Action<LibrarySnapshot> publish = null;
+            if (first != null) publish = batch => first.TrySetResult(batch);
+            Task<LibrarySnapshot> task = Task.Run(() => ScanLibrary(danceRoot, officialRoot, publish));
+            bool shown = false;
+            while (!task.IsCompleted)
+            {
+                if (ticket != refreshGeneration) yield break;
+                if (!shown && first != null && first.Task.IsCompleted)
+                {
+                    shown = true;
+                    try
+                    {
+                        ApplySnapshot(first.Task.Result, false);
+                        showFirstBatch();
+                        Debug.Log("[CustomDancePlayer] First library batch in " + watch.ElapsedMilliseconds +
+                            " ms; dances=" + DanceFileList.Count + ".");
+                    }
+                    catch (Exception error) { Debug.LogWarning("[CustomDancePlayer] Initial library view: " + error); }
+                }
+                yield return null;
+            }
             watch.Stop();
             if (ticket != refreshGeneration) yield break;
             try
@@ -115,7 +138,7 @@ namespace CustomDancePlayer
             public readonly List<string> Warnings = new List<string>();
         }
 
-        private static LibrarySnapshot ScanLibrary(string danceRoot, string officialRoot, string cacheRoot)
+        private static LibrarySnapshot ScanLibrary(string danceRoot, string officialRoot, Action<LibrarySnapshot> publish = null)
         {
             var snapshot = new LibrarySnapshot();
             foreach (var pair in new[] {
@@ -125,20 +148,20 @@ namespace CustomDancePlayer
                 try
                 {
                     Directory.CreateDirectory(pair.Key);
-                    ScanRoot(snapshot, pair.Key, pair.Value, cacheRoot);
+                    ScanRoot(snapshot, pair.Key, pair.Value, publish);
                 }
                 catch (Exception exception) { snapshot.Warnings.Add("Scan '" + pair.Key + "': " + exception.Message); }
             }
             return snapshot;
         }
 
-        private void ApplySnapshot(LibrarySnapshot snapshot)
+        private void ApplySnapshot(LibrarySnapshot snapshot, bool mergeHost = true)
         {
             DanceFileList.Clear(); _packagesByListPath.Clear(); _paths.Clear(); Descriptors.Clear();
             foreach (var pair in snapshot.Descriptors) Descriptors[pair.Key] = pair.Value;
             foreach (var pair in snapshot.Paths) _paths[pair.Key] = pair.Value;
             foreach (var pair in snapshot.Packages) _packagesByListPath[pair.Key] = pair.Value;
-            try { MateDanceCatalog.Merge(Descriptors, _paths); }
+            try { if (mergeHost) MateDanceCatalog.Merge(Descriptors, _paths); }
             catch (Exception error) { Debug.LogWarning("[CustomDancePlayer] MateEngine VMD catalog: " + error.Message); }
             DanceFileList.AddRange(Descriptors.Keys.OrderBy(path => path, StringComparer.OrdinalIgnoreCase));
         }
@@ -156,22 +179,54 @@ namespace CustomDancePlayer
                 Title = string.IsNullOrWhiteSpace(title) ? Path.GetFileNameWithoutExtension(path) : title, Author = author ?? "" };
         }
 
-        private static void ScanRoot(LibrarySnapshot snapshot, string root, string prefix, string cacheRoot)
+        private static void ScanRoot(LibrarySnapshot snapshot, string root, string prefix, Action<LibrarySnapshot> publish)
         {
             var files = Directory.GetFiles(root, "*", SearchOption.AllDirectories);
             foreach (var file in files.Where(f => f.EndsWith(".unity3d", StringComparison.OrdinalIgnoreCase)))
                 Register(snapshot, prefix + MakeRelativePath(root, file), file, "unity3d");
-            var packages = VmdDancePackage.Discover(root, cacheRoot,
-                message => snapshot.Warnings.Add(message));
-            var packageRoots = packages.Where(p => !p.IsArchive).Select(p => Path.GetFullPath(p.PackageRoot).TrimEnd('\\','/') + Path.DirectorySeparatorChar).ToArray();
-            foreach (var package in packages)
+            // Never share a dictionary being populated on the worker with the UI.
+            void PublishOnce()
             {
+                if (publish == null || snapshot.Descriptors.Count == 0) return;
+                var batch = new LibrarySnapshot();
+                foreach (var row in snapshot.Descriptors) batch.Descriptors.Add(row.Key, row.Value);
+                foreach (var row in snapshot.Paths) batch.Paths.Add(row.Key, row.Value);
+                foreach (var row in snapshot.Packages) batch.Packages.Add(row.Key, row.Value);
+                publish(batch);
+                publish = null;
+            }
+            PublishOnce();
+            var folders = new List<string>();
+            foreach (string file in files)
+            {
+                VmdDancePackageDescriptor package;
+                if (VmdDancePackage.IsPackageManifest(file))
+                {
+                    if (!VmdDancePackage.TryOpenDirectory(Path.GetDirectoryName(file), out package, out var error))
+                    {
+                        snapshot.Warnings.Add(file + ": " + error);
+                        continue;
+                    }
+                    folders.Add(Path.GetFullPath(package.PackageRoot).TrimEnd('\\','/') + Path.DirectorySeparatorChar);
+                }
+                else if (file.EndsWith(VmdDancePackage.ArchiveExtension, StringComparison.OrdinalIgnoreCase))
+                {
+                    try { package = VmdDancePackage.ReadArchiveIndex(file); }
+                    catch (Exception e) { snapshot.Warnings.Add(file + ": " + e.Message); continue; }
+                }
+                else continue;
+
                 string id = prefix + MakeRelativePath(root, package.SourcePath).TrimEnd('\\','/');
-                if (!package.IsArchive) id += ".vmdance";
+                // A folder and an exported archive may share the same base name.
+                if (!package.IsArchive)
+                    id += File.Exists(package.SourcePath + VmdDancePackage.ArchiveExtension)
+                        ? "/dance.json" : VmdDancePackage.ArchiveExtension;
                 id = id.Replace('\\','/');
                 Register(snapshot, id, package.SourcePath, "vmdance", package.Title, package.Author);
                 snapshot.Packages[id] = package;
+                if (publish != null && snapshot.Packages.Count >= 16) PublishOnce();
             }
+            var packageRoots = folders.ToArray();
             var vmds = files.Where(p => p.EndsWith(".vmd", StringComparison.OrdinalIgnoreCase)).ToArray();
             var overlays = new HashSet<string>(VmdLayerFiles.FindExplicitManifestOverlays(vmds, message => snapshot.Warnings.Add(message)), StringComparer.OrdinalIgnoreCase);
             foreach (var file in vmds)
@@ -193,6 +248,7 @@ namespace CustomDancePlayer
             if (string.IsNullOrEmpty(id)) return false;
             if (!_packagesByListPath.TryGetValue(id, out var package))
                 return _paths.TryGetValue(id, out var path) && File.Exists(path);
+            if (package.IsIndexOnly) return package.SourceIsCurrent();
             return package.SourceIsCurrent() &&
                 (string.IsNullOrEmpty(package.AudioPath) || File.Exists(package.AudioPath)) &&
                 (string.IsNullOrEmpty(package.ReferencePmxPath) || File.Exists(package.ReferencePmxPath)) &&
@@ -217,22 +273,8 @@ namespace CustomDancePlayer
             UnloadCurrentResource();
             if (isPackage)
             {
-                if (package == null || !File.Exists(package.PrimaryVmdPath)) return false;
-                CurrentVmdPath = package.PrimaryVmdPath;
-                CurrentVmdOverlayPaths = package.OverlayVmdPaths ?? new string[0];
-                CurrentVmdAudioPath = package.AudioPath;
-                CurrentVmdReferencePmxPath = !string.IsNullOrEmpty(package.ReferencePmxPath) && File.Exists(package.ReferencePmxPath)
-                    ? package.ReferencePmxPath
-                    : FindSidecarPmx(CurrentVmdPath);
-                CurrentVmdAudioOffsetSeconds = package.AudioOffsetSeconds;
-                CurrentVmdCameraReferenceEyeHeight = package.CameraReferenceEyeHeight;
-                CurrentVmdCameraReferenceBodyHeight = package.CameraReferenceBodyHeight;
-                CurrentVmdCameraAuthoringScale = package.CameraAuthoringScale;
-                CurrentVmdPositionScale = package.PositionScale;
-                CurrentVmdLoop = package.Loop;
-                CurrentVmdFootIk = package.FootIk;
-                Debug.Log("[CustomDancePlayer] Selected VMD dance package: " + package.SourcePath +
-                    "; motion=" + CurrentVmdPath + "; layers=" + (1 + CurrentVmdOverlayPaths.Length));
+                if (!package.IsIndexOnly) return ApplyPackage(package);
+                pendingArchive = package;
                 return true;
             }
 
@@ -262,52 +304,171 @@ namespace CustomDancePlayer
                 return true;
             }
 
-            JObject meta = null;
-            if (isMe)
-            {
-                try {
-                    meta = OfficialDancePackage.ReadMetadata(fullPath);
-                    if (meta == null) { LastError = "This .me is not a dance package."; return false; }
-                    var extracted = OfficialDancePackage.Extract(fullPath, Path.Combine(Application.temporaryCachePath, "CustomDancePlayerME"));
-                    var bundles = Directory.GetFiles(extracted, "*.bundle", SearchOption.AllDirectories);
-                    if (bundles.Length != 1) { LastError = "Expected one dance bundle."; return false; }
-                    fullPath = bundles[0];
-                } catch (Exception e) { LastError = e.Message; return false; }
-            }
-            _currentAssetBundle = AssetBundle.LoadFromFile(fullPath);
-            if (_currentAssetBundle == null)
-            {
-                return false;
-            }
+            pendingBundle = fullPath;
+            return true;
+        }
 
-            LoadAnimationClipByType();
-            LoadAudioClipByType();
-            if (isMe)
+        private string pendingBundle;
+        private int bundleGeneration;
+        private bool bundleBusy;
+        private static readonly object ExtractionLock = new object();
+
+        internal IEnumerator PrepareBundle()
+        {
+            int ticket = bundleGeneration;
+            // A superseded Unity request must finish and release its handle before
+            // the next request can load a bundle with the same internal name.
+            yield return null;
+            while (bundleBusy && ticket == bundleGeneration) yield return null;
+            if (ticket != bundleGeneration || pendingBundle == null) yield break;
+            bundleBusy = true;
+            StartCoroutine(ReadBundle(ticket, pendingBundle));
+            while (bundleBusy && ticket == bundleGeneration) yield return null;
+        }
+
+        // This coroutine belongs to the resource manager, separately from the
+        // playback coroutine. Cancellation always drains the active Unity request.
+        private IEnumerator ReadBundle(int ticket, string path)
+        {
+            AssetBundle bundle = null;
+            try
             {
-                foreach (var prefab in _currentAssetBundle.LoadAllAssets<GameObject>())
+                JObject meta = null;
+                if (path.EndsWith(".me", StringComparison.OrdinalIgnoreCase))
                 {
-                    var creator = prefab.GetComponent(typeof(DanceResourceManager).Assembly.GetType("MEDanceModCreator") ?? typeof(AvatarDanceHandler).Assembly.GetType("MEDanceModCreator"));
-                    if (creator == null) continue;
-                    var dance = creator.GetType().GetField("danceClip")?.GetValue(creator) as AnimationClip;
-                    var song = creator.GetType().GetField("song")?.GetValue(creator) as AudioClip;
-                    if (dance != null) CurrentAnimationClip = dance;
-                    if (song != null) CurrentAudioClip = song;
+                    string cache = Path.Combine(Application.temporaryCachePath, "CustomDancePlayerME");
+                    string archive = path;
+                    var extract = Task.Run(() =>
+                    {
+                        lock (ExtractionLock)
+                        {
+                            var info = OfficialDancePackage.ReadMetadata(archive);
+                            if (info == null) throw new InvalidDataException("This .me is not a dance package.");
+                            string folder = OfficialDancePackage.Extract(archive, cache);
+                            var files = Directory.GetFiles(folder, "*.bundle", SearchOption.AllDirectories);
+                            if (files.Length != 1) throw new InvalidDataException("Expected one dance bundle.");
+                            return (info, file: files[0]);
+                        }
+                    });
+                    while (!extract.IsCompleted) yield return null;
+                    if (ticket != bundleGeneration) yield break;
+                    if (extract.IsFaulted || extract.IsCanceled)
+                    {
+                        LastError = extract.Exception?.GetBaseException().Message ?? "Loading cancelled.";
+                        yield break;
+                    }
+                    meta = extract.Result.info;
+                    path = extract.Result.file;
                 }
-                foreach (var controller in _currentAssetBundle.LoadAllAssets<RuntimeAnimatorController>())
+                var open = AssetBundle.LoadFromFileAsync(path);
+                yield return open;
+                bundle = open.assetBundle;
+                if (ticket != bundleGeneration || !bundle) yield break;
+                var clips = bundle.LoadAllAssetsAsync(typeof(AnimationClip));
+                var songs = bundle.LoadAllAssetsAsync(typeof(AudioClip));
+                yield return clips;
+                yield return songs;
+                if (ticket != bundleGeneration) yield break;
+                var animations = clips.allAssets.OfType<AnimationClip>().ToArray();
+                var dance = animations.FirstOrDefault(c => c.name != "CUSTOM_DANCE" && c.name != "DANCE_END") ?? animations.FirstOrDefault();
+                var song = songs.allAssets.OfType<AudioClip>().FirstOrDefault();
+                if (meta != null)
                 {
-                    var overrides = controller as AnimatorOverrideController;
+                    var objects = bundle.LoadAllAssetsAsync(typeof(GameObject));
+                    var controllers = bundle.LoadAllAssetsAsync(typeof(RuntimeAnimatorController));
+                    yield return objects;
+                    yield return controllers;
+                    if (ticket != bundleGeneration) yield break;
+                    var type = typeof(DanceResourceManager).Assembly.GetType("MEDanceModCreator") ??
+                        typeof(AvatarDanceHandler).Assembly.GetType("MEDanceModCreator");
+                    if (type != null)
+                    {
+                        foreach (var prefab in objects.allAssets.OfType<GameObject>())
+                        {
+                            var creator = prefab.GetComponent(type);
+                            if (!creator) continue;
+                            dance = type.GetField("danceClip")?.GetValue(creator) as AnimationClip ?? dance;
+                            song = type.GetField("song")?.GetValue(creator) as AudioClip ?? song;
+                        }
+                    }
                     string placeholder = (string)meta["placeholderClipName"] ?? "CUSTOM_DANCE";
-                    if (overrides == null) continue;
-                    try { var mapped = overrides[placeholder]; if (mapped != null) CurrentAnimationClip = mapped; } catch (ArgumentException) { }
+                    foreach (var overrides in controllers.allAssets.OfType<AnimatorOverrideController>())
+                    {
+                        try { dance = overrides[placeholder] ?? dance; } catch (ArgumentException) { }
+                    }
                 }
-                if (avatarHelper.CurrentAudioSource != null) avatarHelper.CurrentAudioSource.clip = CurrentAudioClip;
+                if (!dance) { LastError = "No dance animation was found."; yield break; }
+                _currentAssetBundle = bundle;
+                bundle = null;
+                CurrentAnimationClip = dance;
+                CurrentAudioClip = song;
+                if (avatarHelper.CurrentAudioSource)
+                {
+                    avatarHelper.CurrentAudioSource.clip = song;
+                    avatarHelper.CurrentAudioSource.loop = false;
+                }
             }
-            if (CurrentAnimationClip == null) { LastError = "No dance animation was found."; UnloadCurrentResource(); return false; }
-            LastError = null;
+            finally
+            {
+                if (bundle) bundle.Unload(true);
+                bundleBusy = false;
+                if (ticket == bundleGeneration) pendingBundle = null;
+            }
+        }
+
+        // Only the selected archive is materialized. StopPlay cancels the
+        // owning coroutine. A worker can finish caching but never mutates Unity.
+        internal IEnumerator PrepareArchive()
+        {
+            var index = pendingArchive;
+            if (index == null) yield break;
+            // Coalesce changes made in the same frame before starting disk I/O.
+            yield return null;
+            if (pendingArchive != index) yield break;
+            var cache = Path.Combine(Application.temporaryCachePath, "RuntimeVmdPackages");
+            var task = Task.Run(() =>
+            {
+                if (!index.SourceIsCurrent()) return (package: (VmdDancePackageDescriptor)null, error: "Archive changed");
+                VmdDancePackage.TryOpenArchive(index.SourcePath, cache, out var package, out var error);
+                return (package, error);
+            });
+            while (!task.IsCompleted) yield return null;
+            if (pendingArchive != index) yield break;
+            pendingArchive = null;
+            if (task.IsFaulted || task.IsCanceled || task.Result.package == null || !index.SourceIsCurrent() ||
+                !ApplyPackage(task.Result.package))
+            {
+                LastError = DanceLocale.T("error.motion");
+                var message = task.IsFaulted ? task.Exception.GetBaseException().Message :
+                    task.IsCanceled ? "Cancelled" : task.Result.error ?? "Archive changed";
+                Debug.LogWarning("[CustomDancePlayer] " + index.SourcePath + ": " + message);
+            }
+        }
+
+        private bool ApplyPackage(VmdDancePackageDescriptor package)
+        {
+            if (package == null || !File.Exists(package.PrimaryVmdPath)) return false;
+            CurrentVmdPath = package.PrimaryVmdPath;
+            CurrentVmdOverlayPaths = package.OverlayVmdPaths ?? new string[0];
+            CurrentVmdAudioPath = package.AudioPath;
+            CurrentVmdReferencePmxPath = !string.IsNullOrEmpty(package.ReferencePmxPath) && File.Exists(package.ReferencePmxPath)
+                ? package.ReferencePmxPath
+                : FindSidecarPmx(CurrentVmdPath);
+            CurrentVmdAudioOffsetSeconds = package.AudioOffsetSeconds;
+            CurrentVmdCameraReferenceEyeHeight = package.CameraReferenceEyeHeight;
+            CurrentVmdCameraReferenceBodyHeight = package.CameraReferenceBodyHeight;
+            CurrentVmdCameraAuthoringScale = package.CameraAuthoringScale;
+            CurrentVmdPositionScale = package.PositionScale;
+            CurrentVmdLoop = package.Loop;
+            CurrentVmdFootIk = package.FootIk;
+            Debug.Log("[CustomDancePlayer] Selected VMD dance package: " + package.SourcePath +
+                "; motion=" + CurrentVmdPath + "; layers=" + (1 + CurrentVmdOverlayPaths.Length));
             return true;
         }
 
         // Loads an optional same-name .ogg/.wav/.mp3 next to a VMD file.
+        private UnityWebRequest pendingAudio;
+        private DanceVorbisJob vorbis;
         public IEnumerator LoadVmdAudio()
         {
             if (!IsVmdResource) yield break;
@@ -319,63 +480,59 @@ namespace CustomDancePlayer
             else if (extension.Equals(".wav", StringComparison.OrdinalIgnoreCase)) audioType = AudioType.WAV;
             else if (extension.Equals(".mp3", StringComparison.OrdinalIgnoreCase)) audioType = AudioType.MPEG;
 
-            using (UnityWebRequest request = UnityWebRequestMultimedia.GetAudioClip(new Uri(audioPath).AbsoluteUri, audioType))
+            if (audioType == AudioType.OGGVORBIS)
             {
+                var job = vorbis = new DanceVorbisJob(audioPath, Application.temporaryCachePath);
+                while (!job.Ready.IsCompleted) yield return null;
+                if (job != vorbis) yield break;
+                if (job.Ready.Result) yield return ReadAudio(job.PathToWave, AudioType.WAV);
+                if (job != vorbis) yield break;
+                job.Dispose();
+                vorbis = null;
+            }
+            if (!CurrentAudioClip) yield return ReadAudio(audioPath, audioType);
+
+            if (avatarHelper.CurrentAudioSource != null)
+            {
+                avatarHelper.CurrentAudioSource.clip = CurrentAudioClip;
+                avatarHelper.CurrentAudioSource.loop = false;
+            }
+        }
+
+        private IEnumerator ReadAudio(string path, AudioType type)
+        {
+            using (var request = UnityWebRequestMultimedia.GetAudioClip(new Uri(path).AbsoluteUri, type))
+            {
+                pendingAudio = request;
                 yield return request.SendWebRequest();
+                if (pendingAudio != request) yield break;
+                pendingAudio = null;
                 if (request.result != UnityWebRequest.Result.Success)
                 {
-                    Debug.LogWarning("[CustomDancePlayer] Could not load VMD sidecar audio '" + audioPath + "': " + request.error);
+                    Debug.LogWarning("[CustomDancePlayer] Audio: " + request.error);
                     yield break;
                 }
-                request.disposeDownloadHandlerOnDispose = false;
-                CurrentAudioClip = DownloadHandlerAudioClip.GetContent(request);
-                _ownsCurrentAudioClip = CurrentAudioClip != null;
+                try
+                {
+                    CurrentAudioClip = DownloadHandlerAudioClip.GetContent(request);
+                    _ownsCurrentAudioClip = CurrentAudioClip != null;
+                }
+                catch (Exception e) { Debug.LogWarning("[CustomDancePlayer] Audio: " + e.Message); }
             }
-
-            if (avatarHelper.CurrentAudioSource != null)
-            {
-                avatarHelper.CurrentAudioSource.clip = CurrentAudioClip;
-                avatarHelper.CurrentAudioSource.loop = false;
-            }
-        }
-
-        //private bool LoadAnimatorController(string baseName)
-        //{
-        //    string ctrlPath = $"{baseName}.controller";
-        //    CurrentAnimatorCtrl = _currentAssetBundle.LoadAsset<RuntimeAnimatorController>(ctrlPath);
-        //    if (CurrentAnimatorCtrl == null)
-        //    {
-        //        return false;
-        //    }
-        //    return true;
-        //}
-
-        // Loads animation clip from asset bundle
-        private bool LoadAnimationClipByType()
-        {
-            AnimationClip[] clips = _currentAssetBundle.LoadAllAssets<AnimationClip>();
-            CurrentAnimationClip = clips.FirstOrDefault(c => c.name != "CUSTOM_DANCE" && c.name != "DANCE_END") ?? clips.FirstOrDefault();
-            return CurrentAnimationClip != null;
-        }
-
-        // Loads audio clip from asset bundle
-        private bool LoadAudioClipByType()
-        {
-            AudioClip[] clips = _currentAssetBundle.LoadAllAssets<AudioClip>();
-            CurrentAudioClip = clips.Length > 0 ? clips[0] : null;
-
-            if (avatarHelper.CurrentAudioSource != null)
-            {
-                avatarHelper.CurrentAudioSource.clip = CurrentAudioClip;
-                avatarHelper.CurrentAudioSource.loop = false;
-            }
-
-            return CurrentAudioClip != null;
         }
 
         // Unloads current resources
         public void UnloadCurrentResource()
         {
+            bundleGeneration++;
+            pendingBundle = null;
+            if (pendingAudio != null)
+            {
+                pendingAudio.Dispose();
+                pendingAudio = null;
+            }
+            vorbis?.Dispose();
+            vorbis = null;
             if (avatarHelper.IsAvatarAvailable() && avatarHelper.CurrentAudioSource != null)
             {
                 avatarHelper.CurrentAudioSource.Stop();
@@ -395,6 +552,7 @@ namespace CustomDancePlayer
 
             CurrentAnimationClip = null;
             CurrentAudioClip = null;
+            pendingArchive = null;
             CurrentVmdPath = null;
             CurrentVmdOverlayPaths = new string[0];
             CurrentVmdAudioPath = null;

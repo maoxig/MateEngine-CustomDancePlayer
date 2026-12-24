@@ -95,10 +95,12 @@ namespace CustomDancePlayer
                 if (MMDCameraScaleSlider != null) MMDCameraScaleSlider.value = settings.data.mmdCameraScale;
             }
             var oldCanvas = TargetCanvas;
+            DanceTheme.Bind(menus);
+            menus = FindFirstObjectByType<MenuActions>();
+            DanceTheme.Bind(menus);
             Window = DanceWindow.Create(this);
             if (oldCanvas != null) oldCanvas.gameObject.SetActive(false);
             TargetCanvas = Window.Canvas;
-            menus = FindFirstObjectByType<MenuActions>();
             entry = new MenuEntry { menu = TargetCanvas.gameObject, blockMovement = false, blockHandTracking = false, blockReaction = false, blockChibiMode = false };
             if (menus != null) menus.menuEntries.Add(entry);
             SetPanelVisible(!settings.data.hidePanelOnStart);
@@ -179,7 +181,11 @@ namespace CustomDancePlayer
         public void SetPanelVisible(bool visible) { if (TargetCanvas != null) TargetCanvas.gameObject.SetActive(visible); }
         private IEnumerator InitializeLibrary()
         {
-            yield return resourceManager.RefreshDanceFileListAsync();
+            yield return resourceManager.RefreshDanceFileListAsync(RefreshLibraryView);
+            RefreshLibraryView();
+        }
+        private void RefreshLibraryView()
+        {
             var watch = System.Diagnostics.Stopwatch.StartNew();
             playerCore.playlistManager.ApplyFilters();
             Window?.RefreshLibrary();

@@ -1,6 +1,6 @@
 ﻿[CmdletBinding(DefaultParameterSetName="Build")]
 param(
- [string]$Version='0.2.3-rc.2',
+ [string]$Version='0.3.0',
  [Parameter(Mandatory=$true,ParameterSetName="Build")][string]$GameManagedDir,
  [Parameter(Mandatory=$true,ParameterSetName="Build")][string]$BepInExCoreDir,
  [Parameter(Mandatory=$true,ParameterSetName="Build")][string]$NativeLibrary,
@@ -18,7 +18,7 @@ New-Item -ItemType Directory -Path $taskOutput | Out-Null
 $taskPackage=Join-Path $taskOutput 'package'
 $taskPlugin=Join-Path $taskPackage 'BepInEx/plugins/CustomDancePlayer'
 if ($PSCmdlet.ParameterSetName -eq 'Verified') {
- $taskRequired=@('CustomDancePlayer.dll','CustomDancePlayer.BepInEx.dll','Maoxig.RuntimeVmd.dll','Assets/customdanceplayer.bundle','Assets/dance-theme.bundle','Locales/en.json','Locales/zh-CN.json','Native/_model.pmx','Native/x86_64/mmd_runtime_ffi.dll','ThirdParty/THIRD_PARTY_NOTICES.md')
+ $taskRequired=@('CustomDancePlayer.dll','CustomDancePlayer.BepInEx.dll','Maoxig.RuntimeVmd.dll','Assets/customdanceplayer.bundle','Assets/dance-theme.bundle','Locales/en.json','Locales/zh-CN.json','Native/_model.pmx','Native/x86_64/cdp_vorbis.dll','Native/x86_64/mmd_runtime_ffi.dll','ThirdParty/THIRD_PARTY_NOTICES.md')
  foreach($taskName in $taskRequired){if(-not(Test-Path -LiteralPath (Join-Path $VerifiedPluginDirectory $taskName) -PathType Leaf)){throw "Incomplete verified plugin: $taskName"}}
  $taskAllowedRoots=@('Assets','Locales','Native','ThirdParty')
  foreach($taskEntry in Get-ChildItem -LiteralPath $VerifiedPluginDirectory -Force){
@@ -46,6 +46,7 @@ try{
  if($null -eq $taskEntry){throw 'Base resource bundle is missing'}
  [IO.Compression.ZipFileExtensions]::ExtractToFile($taskEntry,(Join-Path $taskPlugin 'Assets/customdanceplayer.bundle'))
 }finally{$taskArchive.Dispose()}
+Copy-Item -LiteralPath (Join-Path $taskRepo 'resources/runtime/cdp_vorbis.dll') -Destination (Join-Path $taskPlugin 'Native/x86_64')
 Copy-Item -LiteralPath $NativeLibrary -Destination (Join-Path $taskPlugin 'Native/x86_64/mmd_runtime_ffi.dll')
 Copy-Item -LiteralPath $ReferencePmx -Destination (Join-Path $taskPlugin 'Native/_model.pmx')
 Copy-Item (Join-Path $ThirdPartyDirectory '*') -Destination (Join-Path $taskPlugin 'ThirdParty') -Recurse

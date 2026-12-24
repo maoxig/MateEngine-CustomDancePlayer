@@ -49,6 +49,37 @@ using(var zip=ZipFile.Open(dance,ZipArchiveMode.Create))
     using(var writer=new StreamWriter(zip.CreateEntry("motion.vmd").Open()))writer.Write("fixture");
     using(var writer=new StreamWriter(zip.CreateEntry("music.ogg").Open()))writer.Write("fixture");
 }
+string IndexFixture(string name, params (string name,string text)[] entries)
+{
+    var path=Make(name,entries);
+    var archive=Path.ChangeExtension(path,".vmdance");
+    File.Move(path,archive);
+    return archive;
+}
+void BadIndex(string name,params (string name,string text)[] entries)
+{
+    Check(name,()=>{
+        string archive=IndexFixture(name,entries);
+        try { VmdDancePackage.ReadArchiveIndex(archive); }
+        catch(InvalidDataException){return;}
+        catch(FileNotFoundException){return;}
+        throw new Exception("Invalid package listed: "+name);
+    });
+}
+const string json="{\"formatVersion\":1,\"id\":\"nested\",\"title\":\"曲目\",\"motionVmd\":\"body.vmd\"}";
+Check("index-no-cache",()=>{
+    string archive=IndexFixture("nested",("路径/dance.json",json),("路径/body.vmd","body"));
+    var item=VmdDancePackage.ReadArchiveIndex(archive);
+    if(!item.IsIndexOnly || !item.SourceIsCurrent() || !item.IsArchive || item.PrimaryVmdPath!=null ||
+        item.Title!="曲目" || item.ContentHash!=null)throw new Exception("Unexpected index data");
+    File.SetLastWriteTimeUtc(archive,File.GetLastWriteTimeUtc(archive).AddSeconds(10));
+    if(item.SourceIsCurrent())throw new Exception("Index retained a changed archive");
+});
+BadIndex("index-missing",("dance.json",json));
+BadIndex("index-duplicate",("dance.json",json),("body.vmd","body"),("BODY.VMD","more"));
+BadIndex("index-unsafe",("dance.json",json),("body.vmd","body"),("../outside","oops"));
+BadIndex("index-manifests",("dance.json",json),("body.vmd","body"),("sub/dance.json",json));
+BadIndex("index-size",("dance.json",json+new string(' ',1048576)),("body.vmd","body"));
 VmdDancePackageDescriptor OpenDance(string cache)
 {
     if (!VmdDancePackage.TryOpenArchive(dance,cache,out var d,out var error)) throw new Exception(error);

@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
+using Matcher = Maoxig.RuntimeVmd.VmdMorphNameMatcher;
 
 namespace Maoxig.RuntimeVmd
 {
@@ -101,48 +102,116 @@ namespace Maoxig.RuntimeVmd
                 }
             }
         }
-        public static VmdExpressionBindings Create(Animator animator,IEnumerable<string> morphNames)
+        // This index belongs to one mesh and one playback lease. Rebuild it on
+        // the next dance so avatar edits and current expression weights survive.
+        private sealed class ShapeIndex
         {
-            var result=new VmdExpressionBindings();if(animator==null)return result;
-            var clips=ReadClips(animator);
-            foreach(string morph in morphNames)
-            foreach(var renderer in animator.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            private readonly Dictionary<string,List<int>> exact = new Dictionary<string,List<int>>(StringComparer.OrdinalIgnoreCase);
+            private readonly Matcher.Shape[] shapes;
+            public ShapeIndex(Mesh mesh)
             {
-                var mesh=renderer.sharedMesh;if(mesh==null)continue;
-                int best=0;var indices=new List<int>();
-                for(int i=0;i<mesh.blendShapeCount;i++)
+                shapes = new Matcher.Shape[mesh.blendShapeCount];
+                for (int i = 0; i < shapes.Length; ++i)
                 {
-                    int score=VmdMorphNameMatcher.GetMatchScore(mesh.GetBlendShapeName(i),morph);
-                    if(score<=0||score<best)continue;
-                    if(score>best){best=score;indices.Clear();}indices.Add(i);
+                    var shape = shapes[i] = new Matcher.Shape(mesh.GetBlendShapeName(i));
+                    AddKey(shape.Full, i);
+                    if (!StringComparer.OrdinalIgnoreCase.Equals(shape.Full, shape.Short)) AddKey(shape.Short, i);
                 }
-                // Exact authored MMD shapes take precedence on this mesh. Other
-                // meshes can still use their own VRM bindings (teeth, tongue, etc.).
-                if(best>=9500)
-                {foreach(int i in indices)result.Add(renderer,i,morph,"direct:"+i,1,false);continue;}
-                int clipScore=0;var selected=new List<Clip>();
-                foreach(var clip in clips)
+            }
+            private void AddKey(string name, int index)
+            {
+                if (name.Length == 0) return;
+                if (!exact.TryGetValue(name, out var indices)) exact[name] = indices = new List<int>();
+                indices.Add(index);
+            }
+            public int Match(Matcher.Morph morph, List<int> indices)
+            {
+                indices.Clear();
+                if (exact.TryGetValue(morph.Name, out var matches))
                 {
-                    if(!clip.Targets.Exists(t=>t.Renderer==renderer))continue;
-                    int score=Math.Max(VmdMorphNameMatcher.GetMatchScore(clip.Preset,morph),VmdMorphNameMatcher.GetMatchScore(clip.Name,morph));
-                    if(score<=0||score<clipScore)continue;
-                    if(score>clipScore){clipScore=score;selected.Clear();}selected.Add(clip);
+                    indices.AddRange(matches);
+                    return Matcher.ExactMatch;
                 }
-                if(selected.Count>0)
+                if (morph.Translations == null && morph.Semantic == Matcher.MorphSemantic.None) return 0;
+                int best = 0;
+                for (int i = 0; i < shapes.Length; i++)
                 {
-                    foreach(var clip in selected)foreach(var target in clip.Targets)
-                        if(target.Renderer==renderer)result.Add(renderer,target.Index,morph,"clip:"+clips.IndexOf(clip),target.Weight,clip.Binary);
+                    int score = Matcher.GetMatchScore(shapes[i], morph);
+                    if (score <= 0 || score < best) continue;
+                    if (score > best) { best = score; indices.Clear(); }
+                    indices.Add(i);
                 }
-                else foreach(int i in indices)result.Add(renderer,i,morph,"direct:"+i,1,false);
+                return best;
+            }
+        }
+
+        public static VmdExpressionBindings Create(Animator animator, IEnumerable<string> morphNames)
+        {
+            var result = new VmdExpressionBindings();
+            if (!animator) return result;
+            var clips = ReadClips(animator);
+            var presets = clips.ConvertAll(c => new Matcher.Shape(c.Preset));
+            var names = clips.ConvertAll(c => new Matcher.Shape(c.Name));
+            var motions = new List<KeyValuePair<string,Matcher.Morph>>();
+            foreach (string name in morphNames)
+                motions.Add(new KeyValuePair<string,Matcher.Morph>(name, new Matcher.Morph(name)));
+            if (motions.Count == 0) return result;
+
+            var indices = new List<int>();
+            var selected = new List<int>();
+            foreach (var renderer in animator.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                var mesh = renderer.sharedMesh;
+                if (!mesh || mesh.blendShapeCount == 0) continue;
+                var index = new ShapeIndex(mesh);
+                var targets = new Binding[mesh.blendShapeCount];
+                var relevant = new List<int>();
+                for (int i = 0; i < clips.Count; ++i)
+                    if (clips[i].Targets.Exists(t => t.Renderer == renderer)) relevant.Add(i);
+                foreach (var motion in motions)
+                {
+                    int best = index.Match(motion.Value, indices);
+                    // Direct MMD names win on this mesh only. Other meshes can
+                    // still take their own VRM clip bindings for the same morph.
+                    selected.Clear();
+                    if (best < 9500)
+                    {
+                        int highest = 0;
+                        foreach (int i in relevant)
+                        {
+                            int score = Math.Max(Matcher.GetMatchScore(presets[i], motion.Value),
+                                Matcher.GetMatchScore(names[i], motion.Value));
+                            if (score <= 0 || score < highest) continue;
+                            if (score > highest) { highest = score; selected.Clear(); }
+                            selected.Add(i);
+                        }
+                    }
+                    if (selected.Count == 0)
+                    {
+                        foreach (int i in indices) result.Add(targets, renderer, i, motion.Key, "direct:"+i, 1, false);
+                    }
+                    else foreach (int i in selected)
+                    {
+                        var clip = clips[i];
+                        foreach (var target in clip.Targets)
+                            if (target.Renderer == renderer)
+                                result.Add(targets, renderer, target.Index, motion.Key, "clip:"+i, target.Weight, clip.Binary);
+                    }
+                }
             }
             return result;
         }
-        private void Add(SkinnedMeshRenderer renderer,int index,string morph,string group,float weight,bool binary)
+
+        private void Add(Binding[] targets, SkinnedMeshRenderer renderer, int index, string morph, string group, float weight, bool binary)
         {
-            var binding=bindings.Find(b=>b.Renderer==renderer&&b.Index==index);
-            if(binding==null){binding=new Binding{Renderer=renderer,Index=index,Original=renderer.GetBlendShapeWeight(index)};bindings.Add(binding);}
-            if(binding.Terms.Exists(t=>t.Morph==morph&&t.Group==group))return;
-            binding.Terms.Add(new Term{Morph=morph,Group=group,Weight=weight,Binary=binary});
+            var binding = targets[index];
+            if (binding == null)
+            {
+                binding = targets[index] = new Binding { Renderer=renderer, Index=index, Original=renderer.GetBlendShapeWeight(index) };
+                bindings.Add(binding);
+            }
+            if (binding.Terms.Exists(t=>t.Morph==morph && t.Group==group)) return;
+            binding.Terms.Add(new Term { Morph=morph, Group=group, Weight=weight, Binary=binary });
         }
         public void Apply(VmdMotionSampler sampler,float frame)
         {

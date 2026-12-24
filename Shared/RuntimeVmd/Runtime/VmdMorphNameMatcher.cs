@@ -33,27 +33,53 @@ namespace Maoxig.RuntimeVmd
 
         public static int GetMatchScore(string blendShapeName, string vmdMorphName)
         {
-            blendShapeName = PresetAlias(blendShapeName);
-            string shape = Normalize(blendShapeName);
-            string morph = Normalize(PresetAlias(vmdMorphName));
-            if (shape.Length == 0 || morph.Length == 0) return NoMatch;
+            return GetMatchScore(new Shape(blendShapeName), new Morph(vmdMorphName));
+        }
 
-            string unprefixedShape = Normalize(RemovePrefix(blendShapeName));
-            if (string.Equals(shape, morph, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(unprefixedShape, morph, StringComparison.OrdinalIgnoreCase))
+        // A name is normalized once per binding pass, not once per possible pair.
+        internal sealed class Shape
+        {
+            internal readonly string Full, Short, Flat, FlatShort;
+            internal readonly MorphSemantic JapaneseSemantic;
+            internal Shape(string name)
+            {
+                string alias = PresetAlias(name);
+                Full = Normalize(alias);
+                Short = Normalize(RemovePrefix(alias));
+                Flat = Flatten(Full);
+                FlatShort = Full == Short ? Flat : Flatten(Short);
+                foreach (char c in Short)
+                    if (c > 127) { JapaneseSemantic = GetSemantic(Short); break; }
+            }
+        }
+
+        internal sealed class Morph
+        {
+            internal readonly string Name;
+            internal readonly string[] Translations;
+            internal readonly MorphSemantic Semantic;
+            internal Morph(string name)
+            {
+                Name = Normalize(PresetAlias(name));
+                TranslatedMmd.TryGetValue(Name, out Translations);
+                Semantic = GetSemantic(Name);
+            }
+        }
+
+        internal static int GetMatchScore(Shape shape, Morph morph)
+        {
+            if (shape.Full.Length == 0 || morph.Name.Length == 0) return NoMatch;
+            if (string.Equals(shape.Full, morph.Name, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(shape.Short, morph.Name, StringComparison.OrdinalIgnoreCase))
                 return ExactMatch;
-            string[] translations;
-            if(TranslatedMmd.TryGetValue(morph,out translations))
-                foreach(string alias in translations)
-                    if(Flatten(unprefixedShape)==alias)return 9700;
-
-            MorphSemantic semantic = GetSemantic(morph);
+            if (morph.Translations != null)
+                foreach (string alias in morph.Translations)
+                    if (shape.FlatShort == alias) return 9700;
+            var semantic = morph.Semantic;
             if (semantic == MorphSemantic.None) return NoMatch;
-            if(GetSemantic(unprefixedShape)==semantic)
-                foreach(char c in unprefixedShape)if(c>127)return 9500;
-
-            string flatShape = Flatten(shape);
-            string flatUnprefixedShape = Flatten(unprefixedShape);
+            if (shape.JapaneseSemantic == semantic) return 9500;
+            string flatShape = shape.Flat;
+            string flatUnprefixedShape = shape.FlatShort;
             switch (semantic)
             {
                 case MorphSemantic.MouthA:
@@ -255,7 +281,7 @@ namespace Maoxig.RuntimeVmd
             return value.EndsWith(suffix, StringComparison.Ordinal);
         }
 
-        private enum MorphSemantic
+        internal enum MorphSemantic
         {
             None,
             MouthA,

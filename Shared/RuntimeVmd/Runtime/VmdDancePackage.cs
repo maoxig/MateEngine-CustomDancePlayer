@@ -7,7 +7,7 @@ using System.Text;
 
 namespace Maoxig.RuntimeVmd
 {
-    /// <summary>A validated, materialized VMD dance package.</summary>
+    /// <summary>VMD package metadata. Index-only entries do not have local asset paths.</summary>
     public sealed class VmdDancePackageDescriptor
     {
         public int FormatVersion { get; internal set; }
@@ -33,6 +33,7 @@ namespace Maoxig.RuntimeVmd
         public float? PositionScale { get; internal set; }
         public bool? Loop { get; internal set; }
         public bool? FootIk { get; internal set; }
+        public bool IsIndexOnly { get; internal set; }
         public bool IsArchive { get; internal set; }
         public string ContentHash { get; internal set; }
         private long sourceBytes, sourceTicks;
@@ -259,6 +260,16 @@ namespace Maoxig.RuntimeVmd
             {
                 json = RuntimeVmdJson.ParseObject(reader.ReadToEnd());
             }
+            var result = ParseManifest(json, root, sourcePath, isArchive, File.Exists);
+            result.ManifestPath = manifest;
+            result.ContentHash = contentHash;
+            if (!isArchive) result.CaptureSource(manifestInfo);
+            return result;
+        }
+
+        private static VmdDancePackageDescriptor ParseManifest(Dictionary<string, object> json,
+            string root, string sourcePath, bool isArchive, Func<string, bool> exists)
+        {
             DanceManifest data = new DanceManifest
             {
                 FormatVersion = RuntimeVmdJson.GetInt32(json, "formatVersion", 0),
@@ -291,13 +302,13 @@ namespace Maoxig.RuntimeVmd
             if (version != CurrentFormatVersion)
                 throw new InvalidDataException("Unsupported VMD dance package formatVersion " + version + ".");
 
-            string primary = ResolveRequiredFile(root, data.MotionVmd, ".vmd", "motionVmd");
+            string primary = ResolveRequiredFile(exists, root, data.MotionVmd, ".vmd", "motionVmd");
             List<string> overlays = new List<string>();
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { primary };
             Action<string, string> addOverlay = delegate(string value, string field)
             {
                 if (string.IsNullOrWhiteSpace(value)) return;
-                string resolved = ResolveRequiredFile(root, value, ".vmd", field);
+                string resolved = ResolveRequiredFile(exists, root, value, ".vmd", field);
                 if (seen.Add(resolved)) overlays.Add(resolved);
             };
             if (data.AdditionalVmdFiles != null)
@@ -308,11 +319,11 @@ namespace Maoxig.RuntimeVmd
             addOverlay(data.CameraVmd, "cameraVmd");
             var additional=new List<string>();
             if(data.AdditionalVmdFiles!=null)foreach(var value in data.AdditionalVmdFiles)
-                additional.Add(ResolveRequiredFile(root,value,".vmd","additionalVmdFiles"));
+                additional.Add(ResolveRequiredFile(exists, root,value,".vmd","additionalVmdFiles"));
 
-            string audio = ResolveOptionalFile(root, data.AudioFile,
+            string audio = ResolveOptionalFile(exists, root, data.AudioFile,
                 new[] { ".ogg", ".wav", ".mp3" }, "audioFile");
-            string pmx = ResolveOptionalFile(root, data.ReferencePmx,
+            string pmx = ResolveOptionalFile(exists, root, data.ReferencePmx,
                 new[] { ".pmx" }, "referencePmx");
             if (float.IsNaN(data.AudioOffsetSeconds) || float.IsInfinity(data.AudioOffsetSeconds) ||
                 Math.Abs(data.AudioOffsetSeconds) > 3600f)
@@ -339,13 +350,12 @@ namespace Maoxig.RuntimeVmd
                 Credits = data.Credits,
                 SourcePath = Path.GetFullPath(sourcePath),
                 PackageRoot = root,
-                ManifestPath = manifest,
                 PrimaryVmdPath = primary,
                 OverlayVmdPaths = overlays.ToArray(),
                 AdditionalVmdPaths = additional.ToArray(),
-                FaceVmdPath = ResolveOptionalFile(root,data.FaceVmd,new[]{".vmd"},"faceVmd"),
-                LipVmdPath = ResolveOptionalFile(root,data.LipVmd,new[]{".vmd"},"lipVmd"),
-                CameraVmdPath = ResolveOptionalFile(root,data.CameraVmd,new[]{".vmd"},"cameraVmd"),
+                FaceVmdPath = ResolveOptionalFile(exists, root,data.FaceVmd,new[]{".vmd"},"faceVmd"),
+                LipVmdPath = ResolveOptionalFile(exists, root,data.LipVmd,new[]{".vmd"},"lipVmd"),
+                CameraVmdPath = ResolveOptionalFile(exists, root,data.CameraVmd,new[]{".vmd"},"cameraVmd"),
                 AudioPath = audio,
                 ReferencePmxPath = pmx,
                 AudioOffsetSeconds = data.AudioOffsetSeconds,
@@ -355,10 +365,8 @@ namespace Maoxig.RuntimeVmd
                 PositionScale = data.PositionScale,
                 Loop = data.Loop,
                 FootIk = data.FootIk,
-                IsArchive = isArchive,
-                ContentHash = contentHash
+                IsArchive = isArchive
             };
-            if (!isArchive) package.CaptureSource(manifestInfo);
             return package;
         }
 
@@ -368,17 +376,17 @@ namespace Maoxig.RuntimeVmd
                 throw new InvalidDataException(name+" must be finite, positive and at most "+maximum+".");
         }
 
-        private static string ResolveRequiredFile(string root, string value, string extension, string field)
+        private static string ResolveRequiredFile(Func<string, bool> exists, string root, string value, string extension, string field)
         {
             if (string.IsNullOrWhiteSpace(value)) throw new InvalidDataException(field + " is required.");
             string result = ResolveContainedReference(root, value, field);
             if (!Path.GetExtension(result).Equals(extension, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException(field + " must reference a " + extension + " file.");
-            if (!File.Exists(result)) throw new FileNotFoundException(field + " was not found.", result);
+            if (!exists(result)) throw new FileNotFoundException(field + " was not found.", result);
             return result;
         }
 
-        private static string ResolveOptionalFile(string root, string value, string[] extensions, string field)
+        private static string ResolveOptionalFile(Func<string, bool> exists, string root, string value, string[] extensions, string field)
         {
             if (string.IsNullOrWhiteSpace(value)) return null;
             string result = ResolveContainedReference(root, value, field);
@@ -386,7 +394,7 @@ namespace Maoxig.RuntimeVmd
             for (int index = 0; index < extensions.Length; index++)
                 if (Path.GetExtension(result).Equals(extensions[index], StringComparison.OrdinalIgnoreCase)) valid = true;
             if (!valid) throw new InvalidDataException(field + " uses an unsupported extension.");
-            if (!File.Exists(result)) throw new FileNotFoundException(field + " was not found.", result);
+            if (!exists(result)) throw new FileNotFoundException(field + " was not found.", result);
             return result;
         }
 
@@ -402,47 +410,102 @@ namespace Maoxig.RuntimeVmd
             return candidate;
         }
 
+        // Validate the same paths and limits for listing and extraction. The
+        // callback only receives regular files, never directories.
+        private static void VisitFiles(ZipArchive archive, string fullDestination, Action<ZipArchiveEntry, string> visit)
+        {
+            string prefix = fullDestination + Path.DirectorySeparatorChar;
+            long totalBytes = 0;
+            int entryCount = 0;
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (ZipArchiveEntry entry in archive.Entries)
+            {
+                entryCount++;
+                if (entryCount > MaximumArchiveEntries)
+                    throw new InvalidDataException("The dance archive contains too many entries.");
+                string name = entry.FullName.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar);
+                if (string.IsNullOrWhiteSpace(name)) continue;
+                if (Path.IsPathRooted(name) || name.IndexOf(':') >= 0)
+                    throw new InvalidDataException("The dance archive contains an unsafe path: " + entry.FullName);
+                string target = Path.GetFullPath(Path.Combine(fullDestination, name));
+                if (!target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("The dance archive contains a path traversal entry: " + entry.FullName);
+
+                bool directoryEntry = entry.FullName.EndsWith("/", StringComparison.Ordinal) ||
+                    entry.FullName.EndsWith("\\", StringComparison.Ordinal);
+                if (directoryEntry) continue;
+                if (!seen.Add(target)) throw new InvalidDataException("Duplicate file in dance archive: " + name);
+                if (entry.Length < 0L || entry.Length > MaximumSingleFileBytes)
+                    throw new InvalidDataException("A dance archive entry exceeds the 512 MiB safety limit: " + entry.FullName);
+                checked { totalBytes += entry.Length; }
+                if (totalBytes > MaximumExpandedBytes)
+                    throw new InvalidDataException("The expanded dance archive exceeds the 1 GiB safety limit.");
+                visit(entry, target);
+            }
+        }
+
         private static void ExtractSafely(string archivePath, string destination)
         {
-            string fullDestination = Path.GetFullPath(destination)
-                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            string prefix = fullDestination + Path.DirectorySeparatorChar;
-            long totalBytes = 0L;
-            int entryCount = 0;
-            using (FileStream stream = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read))
-            // MateEngine ships an older System.IO.Compression implementation
-            // without the leaveOpen/entryEncoding constructor overloads.
-            using (ZipArchive archive = new ZipArchive(stream, ZipArchiveMode.Read))
+            using (var stream = File.OpenRead(archivePath))
+            using (var archive = new ZipArchive(stream, ZipArchiveMode.Read))
             {
-                foreach (ZipArchiveEntry entry in archive.Entries)
+                VisitFiles(archive, Path.GetFullPath(destination), (entry, target) =>
                 {
-                    entryCount++;
-                    if (entryCount > MaximumArchiveEntries)
-                        throw new InvalidDataException("The dance archive contains too many entries.");
-                    string name = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
-                    if (string.IsNullOrWhiteSpace(name)) continue;
-                    if (Path.IsPathRooted(name) || name.IndexOf(':') >= 0)
-                        throw new InvalidDataException("The dance archive contains an unsafe path: " + entry.FullName);
-                    string target = Path.GetFullPath(Path.Combine(fullDestination, name));
-                    if (!target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException("The dance archive contains a path traversal entry: " + entry.FullName);
-
-                    bool directoryEntry = entry.FullName.EndsWith("/", StringComparison.Ordinal) ||
-                        entry.FullName.EndsWith("\\", StringComparison.Ordinal);
-                    if (directoryEntry)
-                    {
-                        Directory.CreateDirectory(target);
-                        continue;
-                    }
-                    if (entry.Length < 0L || entry.Length > MaximumSingleFileBytes)
-                        throw new InvalidDataException("A dance archive entry exceeds the 512 MiB safety limit: " + entry.FullName);
-                    checked { totalBytes += entry.Length; }
-                    if (totalBytes > MaximumExpandedBytes)
-                        throw new InvalidDataException("The expanded dance archive exceeds the 1 GiB safety limit.");
                     Directory.CreateDirectory(Path.GetDirectoryName(target));
                     using (Stream input = entry.Open())
                     using (FileStream output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                         input.CopyTo(output);
+                });
+            }
+        }
+
+        // Read just the central directory and dance.json. No hashing of audio or
+        // motion data, cache lookup, directory creation or extraction during scan.
+        public static VmdDancePackageDescriptor ReadArchiveIndex(string path)
+        {
+            var source = new FileInfo(path);
+            if (!source.Exists) throw new FileNotFoundException("Missing dance archive.", path);
+            var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (var stream = File.OpenRead(source.FullName))
+            using (var archive = new ZipArchive(stream, ZipArchiveMode.Read))
+            {
+                ZipArchiveEntry manifest = null;
+                string root = null;
+                VisitFiles(archive, source.FullName, (entry, target) =>
+                {
+                    files.Add(target);
+                    if (!IsPackageManifest(target)) return;
+                    if (manifest != null) throw new InvalidDataException("Multiple dance.json entries.");
+                    manifest = entry;
+                    root = Path.GetDirectoryName(target);
+                });
+                if (manifest == null) throw new InvalidDataException("Missing dance.json.");
+                if (manifest.Length > MaximumManifestBytes) throw new InvalidDataException("Oversized dance.json.");
+                // Bound the actual read as well as the declared uncompressed size.
+                var bytes = new byte[(int)manifest.Length];
+                using (var input = manifest.Open())
+                {
+                    int offset = 0;
+                    while (offset < bytes.Length)
+                    {
+                        int n = input.Read(bytes, offset, bytes.Length - offset);
+                        if (n == 0) throw new EndOfStreamException("Truncated dance.json.");
+                        offset += n;
+                    }
+                    if (input.ReadByte() != -1) throw new InvalidDataException("Invalid dance.json length.");
+                }
+                using (var reader = new StreamReader(new MemoryStream(bytes), new UTF8Encoding(false, true), true))
+                {
+                    var data = ParseManifest(RuntimeVmdJson.ParseObject(reader.ReadToEnd()), root,
+                        source.FullName, true, files.Contains);
+                    // Keep only catalog fields. Virtual ZIP paths are not playable files.
+                    var result = new VmdDancePackageDescriptor
+                    {
+                        SourcePath = source.FullName, IsArchive = true, IsIndexOnly = true,
+                        FormatVersion = data.FormatVersion, Id = data.Id, Title = data.Title, Author = data.Author
+                    };
+                    result.CaptureSource(source);
+                    return result;
                 }
             }
         }

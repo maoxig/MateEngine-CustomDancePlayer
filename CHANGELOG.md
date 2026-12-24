@@ -1,14 +1,20 @@
 # Changelog
 
-## v0.2.3-rc.2
+## v0.3.0
 
-- Fixed the player failing to detect the character after the first-run tutorial. You can now play a dance as soon as the character appears.
-- Fixed playback, pause and seeking on MateEngine X4, which removed the audio position API used by X3. The same package still runs on X3.
-- Refresh the library to see VMD motions imported through X4, including the music and facial tracks matched by the game.
-- Switching players now stops the previous dance and soundtrack before loading the next one, even when both players select the same `.unity3d` bundle.
+### MateEngine X4 / X5
+
+- Added support for X4 and Steam X5.0-GM while keeping X3 compatibility. Fixed playback, pause and seeking after a game update.
+- Refresh the library after importing a VMD in MateEngine to pick up its music and facial tracks. Switching players stops the previous dance first, even when both players use the same `.unity3d` file.
+- After the first-run tutorial, you can play a dance as soon as the character appears. Skipping the tutorial works too.
+
+### Interface and playback
+
+- The full and mini players use the game's colors and background effects. Hue and saturation changes apply immediately.
+- Browse the first tracks while the library loads. The player extracts each `.vmdance` on demand and lists folders alongside packages with the same name.
+- The character blends into the next dance. OGG decoding runs in the background, and `.unity3d` and `.me` bundles load asynchronously. Starting a dance is smoother on avatars with many facial blend shapes, including Fiona.
 - Press Play after scrubbing to the end while paused to restart both motion and music. Seeking back cancels the pending track change.
-- Fixed list errors after filtering, filters resetting when removing a favorite, and startup autoplay overriding manual playback.
-- Fixed new dance packages occasionally missing from the library during refresh. Replaced packages are reloaded and incomplete caches are rebuilt.
+- Fixed list errors after filtering or removing favorites, startup autoplay interrupting manual playback, and library refreshes missing new or replaced packages.
 
 ## v0.2.2
 

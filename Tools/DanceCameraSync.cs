@@ -35,7 +35,7 @@ namespace CustomDancePlayer
         void Update()
         {
             var core = AvatarHelper?.playerCore;
-            if (core == null || !core.IsPlaying) return;
+            if (core == null || !core.IsPlaying || core.IsLoading) return;
             if (DanceNativeMenus.IsOpen())
             {
                 core.CurrentVmdPlayer?.CheckCameraOwnership();
@@ -122,6 +122,7 @@ namespace CustomDancePlayer
                 return;
             }
 
+            if (core.IsLoading) return;
             CaptureFrontView();
             if (core.resourceManager.IsVmdResource)
             {

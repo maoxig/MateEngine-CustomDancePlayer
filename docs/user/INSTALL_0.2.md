@@ -2,7 +2,7 @@
 
 ## 安装
 
-MateEngine X4 请用 **v0.2.3-rc.2 或更新版本**。如果 v0.2.2 打得开面板，播放时却报 `AudioSource.set_time` 或 `get_time`，退出游戏后覆盖更新插件即可。0.2.x 升级无需运行迁移脚本。
+MateEngine X4、X5 请用 **v0.3.0 或更新版本**。如果 v0.2.2 打得开面板，播放时却报 `AudioSource.set_time` 或 `get_time`，退出游戏后覆盖更新插件即可。0.2.x 升级无需运行迁移脚本。
 
 > 建议将游戏安装在**全英文路径**下，例如 `D:\Games\MateEngine`。游戏目录或任一上级目录含中文时，播放器可能无法加载，按 **H** 也没有反应。
 
@@ -36,13 +36,13 @@ MateEngineX_Data/StreamingAssets/CustomDances
 
 确认 `winhttp.dll` 与游戏程序同级，插件完整位于 `BepInEx/plugins/CustomDancePlayer`。升级用户先运行迁移脚本，并检查是否存在重复的旧播放器文件。
 
-如果 `BepInEx/LogOutput.log` 里有 `Loading [CustomDancePlayer 0.2.3]`，但一直没有 `ready; loaded via BepInEx`，按 **Win + R** 打开 `%USERPROFILE%\AppData\LocalLow\Shinymoon\MateEngineX`，查看 `Player.log`。
+如果 `BepInEx/LogOutput.log` 里有 `Loading [CustomDancePlayer 0.3.0]`，但一直没有 `ready; loaded via BepInEx`，按 **Win + R** 打开 `%USERPROFILE%\AppData\LocalLow\Shinymoon\MateEngineX`，查看 `Player.log`。
 
 如果同时看到 `Illegal byte sequence` 和 `RuntimeAssembly.get_code_base`，请退出游戏。GitHub 版可将整个游戏文件夹移到 `D:\Games\MateEngine` 等全英文路径，直接运行新目录中的 `MateEngineX.exe`。Steam 版可在 Steam 的存储设置中移动游戏。仍有问题时，请附上同一次启动的两份日志和游戏版本。
 
 ## English
 
-Use **v0.2.3-rc.2 or later** on MateEngine X4. If the v0.2.2 panel opens but playback fails with `AudioSource.set_time` or `get_time`, exit the game and update the plugin. Upgrading from 0.2.x requires no migration script.
+Use **v0.3.0 or later** on MateEngine X4 and X5. If the v0.2.2 panel opens but playback fails with `AudioSource.set_time` or `get_time`, exit the game and update the plugin. Upgrading from 0.2.x requires no migration script.
 
 > Use **English folder names** throughout the game path, such as `D:\Games\MateEngine`. If any folder in the path contains Chinese characters, the player may fail to load and pressing **H** may do nothing.
 
@@ -57,6 +57,6 @@ Place dances in `MateEngineX_Data/StreamingAssets/CustomDances`, including subfo
 
 If the panel does not appear, check the installation location, migration and duplicate legacy files.
 
-If `BepInEx/LogOutput.log` shows `Loading [CustomDancePlayer 0.2.3]` but never reaches `ready; loaded via BepInEx`, press **Win + R** and open `%USERPROFILE%\AppData\LocalLow\Shinymoon\MateEngineX`. Check `Player.log` for both `Illegal byte sequence` and `RuntimeAssembly.get_code_base`.
+If `BepInEx/LogOutput.log` shows `Loading [CustomDancePlayer 0.3.0]` but never reaches `ready; loaded via BepInEx`, press **Win + R** and open `%USERPROFILE%\AppData\LocalLow\Shinymoon\MateEngineX`. Check `Player.log` for both `Illegal byte sequence` and `RuntimeAssembly.get_code_base`.
 
 If you see both, exit the game. For the GitHub build, move the entire game folder to a path such as `D:\Games\MateEngine` and run `MateEngineX.exe` from there. For Steam, move the game through Steam's Storage settings. If the problem persists, include both logs from the same launch and the game version in your report.

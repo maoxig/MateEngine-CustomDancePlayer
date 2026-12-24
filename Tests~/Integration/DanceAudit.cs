@@ -40,6 +40,9 @@ public partial class DanceAudit : BaseUnityPlugin
    Environment.GetCommandLineArgs().Contains("--cdp-expression-audit") ? LegacyMorphOnly() :
    Environment.GetCommandLineArgs().Contains("--cdp-motion-pair-audit") ? MotionPairOnly() :
    Environment.GetCommandLineArgs().Contains("--cdp-first") ? FirstInstall() :
+   Environment.GetCommandLineArgs().Contains("--cdp-theme") ? ThemeChecks() :
+   Environment.GetCommandLineArgs().Contains("--cdp-transition") ? TransitionChecks() :
+   Environment.GetCommandLineArgs().Contains("--cdp-index") ? LibraryIndexChecks() :
    Environment.GetCommandLineArgs().Contains("--cdp-recovery") ? RecoveryChecks() :
    Environment.GetCommandLineArgs().Contains("--cdp-edge") ? PlaybackEdges() :
    Environment.GetCommandLineArgs().Contains("--cdp-x4") ? X4Only() :

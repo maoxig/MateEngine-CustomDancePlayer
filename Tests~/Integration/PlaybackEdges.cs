@@ -134,6 +134,19 @@ public partial class DanceAudit
         yield return Settle();
         core.TogglePause();
         core.Seek(.42f);
+        var animator = ui.avatarHelper.CurrentAnimator;
+        var normalizedField = typeof(AnimatorStateInfo).GetField("m_NormalizedTime",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        float Fraction() => (float)normalizedField.GetValue(animator.GetCurrentAnimatorStateInfo(0));
+        float fraction = Fraction();
+        yield return new WaitForSecondsRealtime(.3f);
+        float held = Fraction();
+        Record("legacy-pose-held",Math.Abs(fraction-.42f)<.02f && Math.Abs(held-fraction)<.005f,new{fraction,held});
+        core.TogglePause();
+        yield return new WaitForSecondsRealtime(.35f);
+        float resumed = Fraction();
+        Record("legacy-resume-pose",animator.enabled && resumed>held && Math.Abs(resumed*core.Duration-core.PlaybackTime)<.25f,new{held,resumed,core.PlaybackTime,core.Duration});
+        core.TogglePause();
         core.Seek(0);
         ui.OnPlayPauseBtnClick();
         yield return new WaitForSecondsRealtime(.35f);
@@ -183,7 +196,7 @@ public partial class DanceAudit
             Record("take-over-pending-start",Running(first) && !host.IsPlaying && audio.isPlaying);
             host.StopPlay();
             yield return new WaitForSecondsRealtime(.35f);
-            Record("host-stop-does-not-break-cdp",Running(first) && audio.isPlaying && ui.avatarHelper.CurrentAnimator.speed==0);
+            Record("host-stop-does-not-break-cdp",Running(first) && audio.isPlaying && (!ui.avatarHelper.CurrentAnimator.enabled || ui.avatarHelper.CurrentAnimator.speed==0));
             core.StopPlay();
             HostStart();
             yield return new WaitForSecondsRealtime(3);
@@ -210,7 +223,7 @@ public partial class DanceAudit
             Record("play-on-replacement",Running(first) && audio.isPlaying && core.CurrentVmdPlayer && core.CurrentVmdPlayer.IsLoaded,core.LastError);
             core.StopPlay();
         }
-        Record("final-ready",Idle() && !ui.CameraSync.IsUsingDanceView);
+        Record("final-ready",ui.avatarHelper.CurrentAnimator.enabled && Idle() && !ui.CameraSync.IsUsingDanceView);
         File.WriteAllText(Path.Combine(output,"edge.json"), JsonConvert.SerializeObject(results,Formatting.Indented));
         Logger.LogInfo("EDGE_COMPLETE");
     }

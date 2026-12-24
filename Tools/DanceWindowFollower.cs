@@ -215,6 +215,7 @@ namespace CustomDancePlayer
                     continue;
                 }
 
+                if (dancePlayerCore != null && dancePlayerCore.IsLoading) continue;
                 bool isPlaying = (dancePlayerCore != null && dancePlayerCore.IsPlaying);
 
                 if (isPlaying)

@@ -37,9 +37,6 @@ namespace CustomDancePlayer
             if (themePrefab == null) themePrefab = theme.LoadAllAssets<GameObject>()[0];
             var root=UnityEngine.Object.Instantiate(themePrefab);root.name="DancePlayerWindow";UnityEngine.Object.DontDestroyOnLoad(root);return root;
         }
-        public static readonly Color Background = new Color(0.047f, 0.059f, 0.10f, 0.98f);
-        public static readonly Color Surface = new Color(0.095f, 0.115f, 0.17f, 1);
-        public static readonly Color Accent = new Color(0.56f, 0.53f, 0.91f, 1);
         public static void Init(Font fallback, Sprite sprite)
         {
             if (Font == null) Font = fallback; PanelSprite = sprite;
@@ -59,8 +56,12 @@ namespace CustomDancePlayer
         { var go = new GameObject(name, typeof(RectTransform)); go.transform.SetParent(parent, false); return go; }
         public static void Stretch(RectTransform rect)
         { rect.anchorMin = Vector2.zero; rect.anchorMax = Vector2.one; rect.offsetMin = rect.offsetMax = Vector2.zero; }
-        public static Image Image(GameObject go, Color color)
-        { var image = go.AddComponent<Image>(); image.color = color; var sprite = go.name == "PlayerPanel" ? PanelSprite : ControlSprite; if (sprite != null) { image.sprite = sprite; image.type = UnityEngine.UI.Image.Type.Sliced; } return image; }
+        internal static Image Image(GameObject go, DanceTheme.Paint paint, Sprite sprite = null)
+        {
+            var image = go.AddComponent<Image>();
+            DanceTheme.Style(image, paint, sprite);
+            return image;
+        }
         public static GameObject Row(Transform parent, float height = 36)
         {
             var go = Node("Row", parent); var layout = go.AddComponent<HorizontalLayoutGroup>();
@@ -77,14 +78,14 @@ namespace CustomDancePlayer
         public static Text Label(Transform parent, string text, int size = 16, float width = -1)
         {
             var go = Node("Label", parent); var label = go.AddComponent<Text>();
-            label.font = Font; label.fontSize = size; label.color = new Color(0.93f, 0.95f, 0.99f);
+            label.font = Font; label.fontSize = size; DanceTheme.Text.Apply(label);
             label.text = text; label.alignment = TextAnchor.MiddleLeft; label.raycastTarget = false;
             label.horizontalOverflow = HorizontalWrapMode.Wrap; label.verticalOverflow = VerticalWrapMode.Truncate;
             Size(go, width, -1, width < 0 ? 1 : 0); return label;
         }
         public static Button Button(Transform parent, string text, Action action, float width = -1, bool primary = false)
         {
-            var go = Node("Button", parent); Image(go, primary ? Accent : Surface);
+            var go = Node("Button", parent); Image(go, primary ? DanceTheme.Active : DanceTheme.Button);
             var button = go.AddComponent<Button>(); var colors = button.colors;
             colors.highlightedColor = new Color(1.12f, 1.12f, 1.12f); colors.pressedColor = new Color(0.8f, 0.85f, 0.9f);
             colors.disabledColor = new Color(0.45f, 0.45f, 0.45f); button.colors = colors;
@@ -94,12 +95,12 @@ namespace CustomDancePlayer
         }
         public static InputField Input(Transform parent, string placeholder, Action<string> changed)
         {
-            var go = Node("Input", parent); Image(go, Surface); Size(go, -1, 36, 1);
+            var go = Node("Input", parent); Image(go, DanceTheme.Field); Size(go, -1, 36, 1);
             var input = go.AddComponent<InputField>(); var text = Label(go.transform, "", 15); Stretch(text.rectTransform);
             text.rectTransform.offsetMin = new Vector2(10, 2); text.rectTransform.offsetMax = new Vector2(-10, -2);
             input.textComponent = text; var hint = Label(go.transform, placeholder, 15); Stretch(hint.rectTransform);
             hint.rectTransform.offsetMin = new Vector2(10, 2); hint.rectTransform.offsetMax = new Vector2(-10, -2);
-            hint.color = new Color(0.60f, 0.65f, 0.73f); input.placeholder = hint;
+            DanceTheme.Muted.Apply(hint); input.placeholder = hint;
             if (changed != null) input.onValueChanged.AddListener(value => changed(value)); return input;
         }
         public static Button ModeButton(Transform parent, bool expand, Action action)
@@ -108,7 +109,7 @@ namespace CustomDancePlayer
             button.name=expand ? "ExpandPlayer" : "MiniPlayer";
             Action<float,float,float,float> stroke=(x,y,w,h)=>
             {
-                var line=Node("Icon",button.transform);var image=Image(line,new Color(0.90f,0.90f,0.98f));image.raycastTarget=false;
+                var line=Node("Icon",button.transform);var image=line.AddComponent<Image>();DanceTheme.Text.Apply(image);image.raycastTarget=false;
                 var rect=line.GetComponent<RectTransform>();rect.anchorMin=rect.anchorMax=new Vector2(0.5f,0.5f);rect.anchoredPosition=new Vector2(x,y);rect.sizeDelta=new Vector2(w,h);
             };
             if(expand)
@@ -126,7 +127,7 @@ namespace CustomDancePlayer
         public static void AttachTooltip(Button button, string value, float width = 150, float height = 28)
         {
             Canvas parent=button.GetComponentInParent<Canvas>();
-            var hint=Node("Tooltip",parent==null?button.transform:parent.transform);Image(hint,Background).raycastTarget=false;
+            var hint=Node("Tooltip",parent==null?button.transform:parent.transform);Image(hint,DanceTheme.Frame).raycastTarget=false;
             if(PanelSprite!=null)hint.GetComponent<Image>().sprite=PanelSprite;
             if(parent!=null){var overlay=hint.AddComponent<Canvas>();overlay.overrideSorting=true;overlay.sortingOrder=parent.sortingOrder+10;}
             var box=hint.GetComponent<RectTransform>();box.anchorMin=box.anchorMax=new Vector2(0.5f,0.5f);box.pivot=new Vector2(0,1);box.sizeDelta=new Vector2(width,height);
@@ -140,12 +141,12 @@ namespace CustomDancePlayer
             var slot=Node("ToggleSlot",parent);Size(slot,28,36);
             var box=Node("Toggle",slot.transform);var rect=box.GetComponent<RectTransform>();
             rect.anchorMin=rect.anchorMax=rect.pivot=new Vector2(.5f,.5f);rect.sizeDelta=new Vector2(28,28);
-            var background=Image(box,value?Accent:new Color(.30f,.33f,.43f));
+            var background=Image(box,value?DanceTheme.Check:DanceTheme.Track);
             var toggle=box.AddComponent<Toggle>();toggle.transition=Selectable.Transition.None;
             var mark=Node("Check",box.transform);var check=Label(mark.transform,"✓",21);Stretch(mark.GetComponent<RectTransform>());
-            check.alignment=TextAnchor.MiddleCenter;check.color=Color.white;check.raycastTarget=false;
+            check.alignment=TextAnchor.MiddleCenter;DanceTheme.Text.Apply(check);check.raycastTarget=false;
             toggle.targetGraphic=background;toggle.graphic=check;toggle.isOn=value;
-            toggle.onValueChanged.AddListener(v=>{background.color=v?Accent:new Color(.30f,.33f,.43f);changed(v);});return toggle;
+            toggle.onValueChanged.AddListener(v=>{(v?DanceTheme.Check:DanceTheme.Track).Apply(background);changed(v);});return toggle;
         }
         public static Toggle Toggle(Transform parent,string label,bool value,Action<bool> changed)
         {
@@ -157,27 +158,29 @@ namespace CustomDancePlayer
         {
             var go = Node("Slider", parent); Size(go, -1, 20, 1);
             var slider = go.AddComponent<Slider>();
-            var track = Node("Track", go.transform); Image(track, new Color(0.21f,0.23f,0.32f)); var rect=track.GetComponent<RectTransform>();
+            var track = Node("Track", go.transform); Image(track, DanceTheme.Track); var rect=track.GetComponent<RectTransform>();
             rect.anchorMin=new Vector2(0,0.5f);rect.anchorMax=new Vector2(1,0.5f);rect.sizeDelta=new Vector2(0,4);
-            var fill = Node("Fill", track.transform); Image(fill, Accent); Stretch(fill.GetComponent<RectTransform>());
+            var fill = Node("Fill", track.transform); Image(fill, DanceTheme.Fill); Stretch(fill.GetComponent<RectTransform>());
             var handleArea=Node("HandleArea",go.transform);var area=handleArea.GetComponent<RectTransform>();area.anchorMin=new Vector2(0,0.5f);area.anchorMax=new Vector2(1,0.5f);area.sizeDelta=new Vector2(0,10);
-            var handle = Node("Handle", handleArea.transform); Image(handle, new Color(0.82f,0.81f,0.98f));
+            var handle = Node("Handle", handleArea.transform); Image(handle, DanceTheme.Knob, DanceTheme.Handle);
             var handleRect=handle.GetComponent<RectTransform>(); handleRect.sizeDelta = new Vector2(10,0);
             slider.fillRect = fill.GetComponent<RectTransform>(); slider.handleRect = handle.GetComponent<RectTransform>(); slider.targetGraphic = handle.GetComponent<Image>();
             slider.minValue = min; slider.maxValue = max; slider.value = value; slider.onValueChanged.AddListener(v => changed(v)); return slider;
         }
-        public static RectTransform Scroll(Transform parent, out ScrollRect scroll)
+        public static RectTransform Scroll(Transform parent, out ScrollRect scroll, bool library = false)
         {
             var go = Node("Scroll", parent); var element = go.AddComponent<LayoutElement>(); element.flexibleHeight = 1; element.minHeight = 80;
             scroll = go.AddComponent<ScrollRect>(); scroll.horizontal = false;
-            Image(go, new Color(0.14f,0.15f,0.23f));
+            var background = Image(go, library ? DanceTheme.Well : DanceTheme.Card);
+            var tint = background.color;
+            tint.a = library ? .53f : .82f;
+            background.color = tint;
             scroll.scrollSensitivity = 36; scroll.decelerationRate = 0.08f; scroll.movementType = ScrollRect.MovementType.Clamped;
-            var viewport = Node("Viewport", go.transform); Stretch(viewport.GetComponent<RectTransform>()); viewport.AddComponent<RectMask2D>(); Image(viewport, new Color(0,0,0,0));
-            viewport.GetComponent<Image>().color = new Color(0.065f,0.075f,0.12f,0.96f);
+            var viewport = Node("Viewport", go.transform); Stretch(viewport.GetComponent<RectTransform>()); viewport.AddComponent<RectMask2D>(); viewport.AddComponent<Image>().color=Color.clear;
             viewport.GetComponent<RectTransform>().offsetMin = new Vector2(6,6);
             viewport.GetComponent<RectTransform>().offsetMax = new Vector2(-20,-6);
-            var bar=Node("Scrollbar",go.transform);var barRect=bar.GetComponent<RectTransform>();barRect.anchorMin=new Vector2(1,0);barRect.anchorMax=Vector2.one;barRect.pivot=new Vector2(1,0.5f);barRect.sizeDelta=new Vector2(8,0);Image(bar,new Color(0.14f,0.15f,0.23f));
-            var handle=Node("Thumb",bar.transform);Stretch(handle.GetComponent<RectTransform>());var handleImage=Image(handle,new Color(0.45f,0.44f,0.64f));
+            var bar=Node("Scrollbar",go.transform);var barRect=bar.GetComponent<RectTransform>();barRect.anchorMin=new Vector2(1,0);barRect.anchorMax=Vector2.one;barRect.pivot=new Vector2(1,0.5f);barRect.sizeDelta=new Vector2(8,0);Image(bar,DanceTheme.Well);
+            var handle=Node("Thumb",bar.transform);Stretch(handle.GetComponent<RectTransform>());var handleImage=Image(handle,DanceTheme.Thumb);
             var scrollbar=bar.AddComponent<Scrollbar>();scrollbar.handleRect=handle.GetComponent<RectTransform>();scrollbar.targetGraphic=handleImage;scrollbar.direction=Scrollbar.Direction.BottomToTop;scroll.verticalScrollbar=scrollbar;
             var content = Node("Content", viewport.transform); var rect = content.GetComponent<RectTransform>();
             rect.anchorMin = new Vector2(0,1); rect.anchorMax = Vector2.one; rect.pivot = new Vector2(0.5f,1); rect.sizeDelta = Vector2.zero;

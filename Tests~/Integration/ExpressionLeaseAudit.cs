@@ -13,6 +13,11 @@ using VRM;
 
 public partial class DanceAudit
 {
+ // While loading, MateEngine still animates the face. Inject the test pose
+ // at the actual ownership change and observe before the first song sample.
+ private static Action beforeLease, afterClear;
+ private static void SeedExpression() => beforeLease?.Invoke();
+ private static void ObserveExpression() => afterClear?.Invoke();
  private IEnumerator ExpressionLeaseOnly()
  {
   output=Path.Combine(OutputDirectory(),"expression-lease-current");
@@ -54,51 +59,66 @@ public partial class DanceAudit
   core.playlistManager.SetPlaylistType(DancePlaylistManager.PlaylistType.All);
   core.playlistManager.ApplyFilters();
   var legacy=ui.resourceManager.Descriptors.Values.First(d=>d.Id.Contains("MMD-CatchTheWave.unity3d"));
-  foreach(bool native in new[]{true,false})
+  var probe=new HarmonyLib.Harmony("cdp.isolated.expression.probe");
+  var lease=typeof(DancePlayerCore).Assembly.GetType("CustomDancePlayer.DanceExpressionState");
+  probe.Patch(HarmonyLib.AccessTools.Method(lease,"Capture"),prefix:new HarmonyLib.HarmonyMethod(typeof(DanceAudit),"SeedExpression"));
+  probe.Patch(HarmonyLib.AccessTools.Method(lease,"ClearHostFace"),postfix:new HarmonyLib.HarmonyMethod(typeof(DanceAudit),"ObserveExpression"));
+  try
   {
-   var label=native?"vmd":"legacy";
-   bool originalEnabled=universal!=null&&universal.enabled;
-   float cleanDirect=0,cleanOpaque=0;
-   if(!native)
+   foreach(bool native in new[]{true,false})
    {
-    core.PlayDanceByIndex(core.playlistManager.GetIndexByFile(legacy.Id));
+    var label=native?"vmd":"legacy";
+    bool originalEnabled=universal!=null&&universal.enabled;
+    float cleanDirect=0,cleanOpaque=0;
+    if(!native)
+    {
+     core.PlayDanceByIndex(core.playlistManager.GetIndexByFile(legacy.Id));
+     yield return Wait1103();
+     core.TogglePause();
+     core.Seek(0);
+     yield return new WaitForEndOfFrame();
+     cleanDirect=renderer.GetBlendShapeWeight(0);
+     cleanOpaque=renderer.GetBlendShapeWeight(1);
+     core.StopPlay();
+    }
+    beforeLease=()=>{
+     if(universal!=null)universal.Blink=.8f;
+     if(hasVrm1Blink)vrm1.SetWeight(ExpressionKey.Blink,.7f);
+     proxy.ImmediatelySetValue(key,.9f);
+     renderer.SetBlendShapeWeight(0,83);
+     renderer.SetBlendShapeWeight(2,42);
+     Record(label+"-precondition",Math.Abs(proxy.GetValue(key)-.9f)<.01f&&renderer.GetBlendShapeWeight(1)>85);
+    };
+    afterClear=()=>{
+     Record(label+"-neutral-on-acquire",renderer.GetBlendShapeWeight(0)==0&&renderer.GetBlendShapeWeight(1)==0&&
+      proxy.GetValue(key)==0&&(!hasVrm1Blink||vrm1.GetWeight(ExpressionKey.Blink)==0)&&
+      (universal==null||universal.Blink==0)&&renderer.GetBlendShapeWeight(2)==42,
+      new{direct=renderer.GetBlendShapeWeight(0),opaque=renderer.GetBlendShapeWeight(1),proxy=proxy.GetValue(key),hasVrm1Blink,
+       vrm1Weight=hasVrm1Blink?vrm1.GetWeight(ExpressionKey.Blink):0f,universalWeight=universal?.Blink,outfit=renderer.GetBlendShapeWeight(2)});
+    };
+    if(native)ui.RefreshAndPlayPackage(package);
+    else core.PlayDanceByIndex(core.playlistManager.GetIndexByFile(legacy.Id));
     yield return Wait1103();
-    core.TogglePause();
+    beforeLease=afterClear=null;
+    if(!core.Paused)core.TogglePause();
     core.Seek(0);
     yield return new WaitForEndOfFrame();
-    cleanDirect=renderer.GetBlendShapeWeight(0);
-    cleanOpaque=renderer.GetBlendShapeWeight(1);
+    float direct=renderer.GetBlendShapeWeight(0),opaque=renderer.GetBlendShapeWeight(1);
+    Record(label+"-no-residual-face",core.IsPlaying&&!core.IsLoading&&Math.Abs(direct-cleanDirect)<.1f&&
+     Math.Abs(opaque-cleanOpaque)<.1f&&renderer.GetBlendShapeWeight(2)==42&&
+     (!native||!hasVrm1Blink||vrm1.GetWeight(ExpressionKey.Blink)==0),
+     new{direct,opaque,cleanDirect,cleanOpaque,core.LastError});
     core.StopPlay();
+    Record(label+"-restore-face-lease",renderer.GetBlendShapeWeight(0)==83&&renderer.GetBlendShapeWeight(1)>85&&
+     renderer.GetBlendShapeWeight(2)==42&&Math.Abs(proxy.GetValue(key)-.9f)<.01f&&
+     (!hasVrm1Blink||Math.Abs(vrm1.GetWeight(ExpressionKey.Blink)-.7f)<.01f)&&
+     (universal==null||universal.enabled==originalEnabled&&Math.Abs(universal.Blink-.8f)<.01f));
    }
-   if(universal!=null)universal.Blink=.8f;
-   if(hasVrm1Blink)vrm1.SetWeight(ExpressionKey.Blink,.7f);
-   proxy.ImmediatelySetValue(key,.9f);
-   renderer.SetBlendShapeWeight(0,83);
-   renderer.SetBlendShapeWeight(2,42);
-   Record(label+"-precondition",Math.Abs(proxy.GetValue(key)-.9f)<.01f&&renderer.GetBlendShapeWeight(1)>85);
-   if(native)ui.RefreshAndPlayPackage(package);
-   else core.PlayDanceByIndex(core.playlistManager.GetIndexByFile(legacy.Id));
-   // The legacy Animator can already have written an authored input here.
-   // Check its rendered result against a clean run at the same playback time.
-   Record(label+"-neutral-on-acquire",renderer.GetBlendShapeWeight(0)==0&&renderer.GetBlendShapeWeight(1)==0&&
-    proxy.GetValue(key)==0&&(!hasVrm1Blink||vrm1.GetWeight(ExpressionKey.Blink)==0)&&
-    (!native||universal==null||universal.Blink==0)&&renderer.GetBlendShapeWeight(2)==42,
-    new{direct=renderer.GetBlendShapeWeight(0),opaque=renderer.GetBlendShapeWeight(1),proxy=proxy.GetValue(key),hasVrm1Blink,
-     vrm1Weight=hasVrm1Blink?vrm1.GetWeight(ExpressionKey.Blink):0f,universalWeight=universal?.Blink,outfit=renderer.GetBlendShapeWeight(2)});
-   yield return Wait1103();
-   if(!core.Paused)core.TogglePause();
-   core.Seek(0);
-   yield return new WaitForEndOfFrame();
-   float direct=renderer.GetBlendShapeWeight(0),opaque=renderer.GetBlendShapeWeight(1);
-   Record(label+"-no-residual-face",core.IsPlaying&&!core.IsLoading&&Math.Abs(direct-cleanDirect)<.1f&&
-    Math.Abs(opaque-cleanOpaque)<.1f&&renderer.GetBlendShapeWeight(2)==42&&
-    (!native||!hasVrm1Blink||vrm1.GetWeight(ExpressionKey.Blink)==0),
-    new{direct,opaque,cleanDirect,cleanOpaque,core.LastError});
-   core.StopPlay();
-   Record(label+"-restore-face-lease",renderer.GetBlendShapeWeight(0)==83&&renderer.GetBlendShapeWeight(1)>85&&
-    renderer.GetBlendShapeWeight(2)==42&&Math.Abs(proxy.GetValue(key)-.9f)<.01f&&
-    (!hasVrm1Blink||Math.Abs(vrm1.GetWeight(ExpressionKey.Blink)-.7f)<.01f)&&
-    (universal==null||universal.enabled==originalEnabled&&Math.Abs(universal.Blink-.8f)<.01f));
+  }
+  finally
+  {
+   beforeLease=afterClear=null;
+   probe.UnpatchSelf();
   }
   Destroy(renderer.sharedMesh);
   Destroy(proxy.BlendShapeAvatar);

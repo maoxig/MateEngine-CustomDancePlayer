@@ -18,7 +18,7 @@ MateEngine X4 已经可以直接播放 VMD。想跟着原作运镜看舞蹈、�
 
 已经安装过这套 BepInEx 的用户，后续更新可以使用较小的插件包。详见 [安装说明](docs/user/INSTALL_0.2.md)，或者下载整合包并覆盖安装就行。
 
-Windows x64 测试版本包括 GitHub X3.3、X4.0 和 Steam X3.4、X4.1-1。**在 X4 上请使用 v0.2.3-rc.2 或更新版本**。v0.2.2 在 X4 上可能出现面板能打开、舞蹈却无法播放的情况。
+Windows x64 已测试 GitHub X3.3、X4.0 和 Steam X3.4、X5.0-GM。**使用 X4 或 X5 时请安装 [v0.3.0 或更新版本](https://github.com/maoxig/MateEngine-CustomDancePlayer/releases/latest)**。从 0.2.x 升级时，退出游戏后覆盖插件即可。
 
 ## 使用
 

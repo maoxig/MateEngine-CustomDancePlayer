@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 using UnityEngine;
 
-[BepInPlugin("maoxig.customdanceplayer", "CustomDancePlayer", "0.2.3")]
+[BepInPlugin("maoxig.customdanceplayer", "CustomDancePlayer", "0.3.0")]
 public sealed class DancePlugin : BaseUnityPlugin
 {
     private object root;

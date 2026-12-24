@@ -3,10 +3,10 @@
     <TargetFramework>net472</TargetFramework>
     <AssemblyName>CustomDancePlayer.BepInEx</AssemblyName>
     <LangVersion>9.0</LangVersion>
-    <Version>0.2.3-rc.2</Version>
+    <Version>0.3.0</Version>
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <FileVersion>0.2.3.0</FileVersion>
-    <InformationalVersion>0.2.3-rc.2</InformationalVersion>
+    <FileVersion>0.3.0.0</FileVersion>
+    <InformationalVersion>0.3.0</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <GameManagedDir Condition="'$(GameManagedDir)'==''">E:\SteamLibrary\steamapps\common\MateEngine\MateEngineX_Data\Managed</GameManagedDir>
   </PropertyGroup>
