@@ -1,5 +1,10 @@
 # 更新说明
 
+## v0.3.1
+
+- 修复新版 MateEngine 开启 Look-At 后，暂停 `.unity3d` 或 `.me` 舞蹈时角色的头和上半身越转越歪的问题。暂停时仍可跟随鼠标，跟随幅度由游戏设置控制。感谢 [Fleurlis 的反馈](https://github.com/maoxig/MateEngine-CustomDancePlayer/issues/3#issuecomment-8130680744)。
+- 播放或暂停 `.vmdance` 和 `.vmd` 时，角色现在也会按游戏里的 Look-At 设置跟随鼠标，行为与 `.unity3d` 和 `.me` 一致。想保留舞蹈原本的头部动作，可以在游戏里关闭 Look-At。
+
 ## v0.3.0
 
 ### MateEngine X4 / X5

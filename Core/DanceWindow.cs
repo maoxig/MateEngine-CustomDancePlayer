@@ -43,7 +43,7 @@ namespace CustomDancePlayer
         private static string BuildBadge()
         {
             var values=typeof(DanceWindow).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute),false);
-            if(values.Length==0)return "v0.3.0";
+            if(values.Length==0)return "v0.3.1";
             string version=((System.Reflection.AssemblyInformationalVersionAttribute)values[0]).InformationalVersion;
             int suffix=version.IndexOf("rc.",StringComparison.Ordinal);
             return suffix>=0?version.Substring(suffix):"v"+version;

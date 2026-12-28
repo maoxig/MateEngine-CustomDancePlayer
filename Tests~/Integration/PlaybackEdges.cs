@@ -1,14 +1,44 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using CustomDancePlayer;
+using HarmonyLib;
 using Maoxig.RuntimeVmd;
 using Newtonsoft.Json;
 using UnityEngine;
 
 public partial class DanceAudit
 {
+    // Supply repeatable cursor positions to the isolated host, without moving
+    // the desktop pointer or replacing any of the host's tracking calculations.
+    private static AvatarMouseTracking observed;
+    private static Transform observedSpine;
+    private static Quaternion beforeTracking, afterTracking;
+    private static int trackedFrame;
+    private static void BeforeTracking(AvatarMouseTracking __instance)
+    {
+        if (__instance == observed && observedSpine) beforeTracking = observedSpine.localRotation;
+    }
+    private static void AfterTracking(AvatarMouseTracking __instance)
+    {
+        if (__instance != observed || !observedSpine) return;
+        afterTracking = observedSpine.localRotation;
+        trackedFrame = Time.frameCount;
+    }
+    private static float cursorX;
+    private static Vector3 TestCursor() => new Vector3(Screen.width * cursorX, Screen.height * .55f, 0);
+    private static IEnumerable<CodeInstruction> CursorInput(IEnumerable<CodeInstruction> code)
+    {
+        foreach (var instruction in code)
+        {
+            if (instruction.operand is System.Reflection.MethodInfo m && m.Name == "get_mousePosition")
+                instruction.operand = AccessTools.Method(typeof(DanceAudit), nameof(TestCursor));
+            yield return instruction;
+        }
+    }
+
     private IEnumerator PlaybackEdges()
     {
         if (!Environment.GetCommandLineArgs().Contains("--cdp-isolated-output") ||
@@ -130,6 +160,127 @@ public partial class DanceAudit
         yield return Settle();
         Record("motion-only-after-audio", Running(raw) && !audio.clip && !audio.isPlaying);
         core.StopPlay();
+        // The clip must stop while Look-At continues to follow a moving cursor.
+        var tracker = ui.avatarHelper.CurrentAnimator.GetComponent<AvatarMouseTracking>();
+        Record("look-at-fixture", tracker != null);
+        if (tracker)
+        {
+            bool enabled = tracker.enabled, follow = tracker.enableMouseTracking;
+            float head = tracker.headBlend, spine = tracker.spineBlend;
+            var probe = new Harmony("maoxig.audit.paused-cursor");
+            try
+            {
+                cursorX = .5f;
+                foreach (var method in new[] { "DoHead", "DoSpine", "DoEye" })
+                    probe.Patch(AccessTools.Method(typeof(AvatarMouseTracking), method),
+                        transpiler: new HarmonyMethod(typeof(DanceAudit), nameof(CursorInput)));
+                tracker.enabled = tracker.enableMouseTracking = true;
+                tracker.headBlend = tracker.spineBlend = .65f;
+                var end = new WaitForEndOfFrame();
+                var rig = ui.avatarHelper.CurrentAnimator;
+                var skull = rig.GetBoneTransform(HumanBodyBones.Head);
+                var back = rig.GetBoneTransform(HumanBodyBones.Spine);
+                var thigh = rig.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+                observed = tracker;
+                observedSpine = back;
+                probe.Patch(AccessTools.Method(typeof(AvatarMouseTracking), "LateUpdate"),
+                    prefix: new HarmonyMethod(typeof(DanceAudit), nameof(BeforeTracking)),
+                    postfix: new HarmonyMethod(typeof(DanceAudit), nameof(AfterTracking)));
+                foreach (var id in new[] { bundle, me, first, raw, second })
+                {
+                    Play(id);
+                    yield return Settle();
+                    Record(id+"-tracking-playing", Running(id) && tracker.isActiveAndEnabled);
+                    cursorX = .1f;
+                    for (int i = 0; i < 20; ++i) yield return end;
+                    float applied = QuaternionDegrees(beforeTracking, afterTracking);
+                    float overwritten = QuaternionDegrees(afterTracking, back.localRotation);
+                    Record(id+"-playing-follow", Running(id) && trackedFrame == Time.frameCount &&
+                        applied > 1 && overwritten < .1f, new { applied, overwritten });
+                    tracker.enableMouseTracking = false;
+                    cursorX = .9f;
+                    yield return end;
+                    Record(id+"-playing-off", Running(id) && trackedFrame == Time.frameCount &&
+                        QuaternionDegrees(beforeTracking, afterTracking) < .1f &&
+                        QuaternionDegrees(afterTracking, back.localRotation) < .1f);
+                    tracker.enableMouseTracking = true;
+                    core.TogglePause();
+                    foreach (bool seek in new[] { false, true })
+                    {
+                        if (seek) core.Seek(.115f);
+                        yield return end;
+                        float time = core.PlaybackTime;
+                        var leg = thigh.localRotation;
+                        float drift = 0, legMotion = 0;
+                        var poses = new Quaternion[3];
+                        var spinePoses = new Quaternion[3];
+                        for (int step = 0; step < poses.Length; step++)
+                        {
+                            cursorX = step == 1 ? .9f : .1f;
+                            var settled = back.localRotation;
+                            for (int frame = 0; frame < 48; frame++)
+                            {
+                                yield return end;
+                                if (frame == 37) settled = back.localRotation;
+                                if (frame > 37) drift = Mathf.Max(drift, QuaternionDegrees(settled, back.localRotation));
+                                legMotion = Mathf.Max(legMotion, QuaternionDegrees(leg, thigh.localRotation));
+                            }
+                            poses[step] = skull.localRotation;
+                            spinePoses[step] = back.localRotation;
+                        }
+                        float turn = QuaternionDegrees(poses[0], poses[1]);
+                        float returnError = QuaternionDegrees(poses[0], poses[2]);
+                        float spineTurn = QuaternionDegrees(spinePoses[0], spinePoses[1]);
+                        Record(id+(seek ? "-paused-seek" : "-paused"),
+                            core.Paused && !audio.isPlaying && tracker.isActiveAndEnabled && tracker.enableMouseTracking &&
+                            Mathf.Abs(time-core.PlaybackTime)<.001f && drift<1 && legMotion<.1f &&
+                            turn>1 && turn<90 && spineTurn>1 && spineTurn<45 && returnError<3,
+                            new { drift, legMotion, turn, spineTurn, returnError });
+                        cursorX = .5f;
+                        if (seek)
+                        {
+                            tracker.enableMouseTracking = false;
+                            yield return end;
+                            var still = skull.localRotation;
+                            cursorX = .9f;
+                            for (int i = 0; i < 10; ++i) yield return end;
+                            Record(id+"-paused-off", core.Paused && !audio.isPlaying &&
+                                QuaternionDegrees(still, skull.localRotation) < .1f);
+                            tracker.enableMouseTracking = true;
+                            cursorX = .5f;
+                        }
+                    }
+                    core.TogglePause();
+                    yield return end;
+                    Record(id+"-tracking-resume", tracker.enabled && Running(id));
+                    core.TogglePause();
+                    core.StopPlay();
+                    Record(id+"-tracking-stop", tracker.enabled && tracker.enableMouseTracking &&
+                        tracker.headBlend == .65f && tracker.spineBlend == .65f);
+                }
+                Play(bundle);
+                yield return Settle();
+                core.TogglePause();
+                Play(me);
+                yield return Settle();
+                Record("look-at-paused-switch", Running(me) && tracker.enabled);
+                tracker.enabled = false;
+                core.TogglePause();
+                core.TogglePause();
+                Record("look-at-already-disabled", Running(me) && !tracker.enabled);
+            }
+            finally
+            {
+                probe.UnpatchSelf();
+                core.StopPlay();
+                observed = null;
+                observedSpine = null;
+                tracker.enableMouseTracking = follow;
+                tracker.headBlend = head;
+                tracker.spineBlend = spine;
+                tracker.enabled = enabled;
+            }
+        }
         Play(bundle);
         yield return Settle();
         core.TogglePause();

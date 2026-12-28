@@ -478,15 +478,19 @@ namespace CustomDancePlayer
             CurrentOverrideController = null;
         }
 
-        // Sets up animation override controller
+        // MateEngine chooses Look-At permissions from the current state, even
+        // when a separate motion source supplies the actual bone transforms.
         public void SetupAnimation(AnimationClip clip)
         {
-            if (CurrentAnimator == null || clip == null) return;
-
-
-            CurrentOverrideController = new AnimatorOverrideController(CustomDanceAvatarController);
-            CurrentOverrideController["CUSTOM_DANCE"] = clip;
-            CurrentAnimator.runtimeAnimatorController = CurrentOverrideController;
+            if (!CurrentAnimator || !CustomDanceAvatarController) return;
+            RuntimeAnimatorController controller = CustomDanceAvatarController;
+            if (clip)
+            {
+                CurrentOverrideController = new AnimatorOverrideController(controller);
+                CurrentOverrideController["CUSTOM_DANCE"] = clip;
+                controller = CurrentOverrideController;
+            }
+            CurrentAnimator.runtimeAnimatorController = controller;
             var rebind=typeof(Animator).GetMethod("Rebind", Type.EmptyTypes);
             if(rebind!=null)rebind.Invoke(CurrentAnimator,null);
             CurrentAnimator.SetBool("isDancing", true);

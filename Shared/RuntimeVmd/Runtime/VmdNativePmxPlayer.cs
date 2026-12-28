@@ -448,11 +448,27 @@ namespace Maoxig.RuntimeVmd
             }
         }
 
-        private void LateUpdate()
+        // An external host can request the body before its own Look-At pass.
+        // Keep camera output and notifications in their original late slot.
+        public bool ExternalPoseDriver { get; set; }
+        private int externalPoseFrame = -1;
+
+        public void SampleCurrentPose()
         {
+            if (!isPrepared) return;
             bool allowLivePhysicsStep = isPlaying &&
                 (!respectAnimatorSpeed || targetAnimator == null || targetAnimator.speed > 0f);
-            if (isPrepared) { ApplyAtTimeInternal(playbackTime, false, allowLivePhysicsStep); PoseApplied?.Invoke(); }
+            ApplyAtTimeInternal(playbackTime, false, allowLivePhysicsStep, !ExternalPoseDriver);
+            if (ExternalPoseDriver) externalPoseFrame = Time.frameCount;
+        }
+
+        private void LateUpdate()
+        {
+            if (!isPrepared) return;
+            if (!ExternalPoseDriver) SampleCurrentPose();
+            else if (externalPoseFrame == Time.frameCount) ApplyCamera(playbackEvaluationFrame);
+            else return;
+            PoseApplied?.Invoke();
         }
         public event Action PoseApplied;
 
@@ -726,7 +742,7 @@ namespace Maoxig.RuntimeVmd
             ApplyAtTimeInternal(timeSeconds, true, false);
         }
 
-        private void ApplyAtTimeInternal(float timeSeconds, bool forcePhysicsReset, bool allowLivePhysicsStep)
+        private void ApplyAtTimeInternal(float timeSeconds, bool forcePhysicsReset, bool allowLivePhysicsStep, bool applyCamera = true)
         {
             if (!isPrepared || session == null || sourcePoseHandler == null || targetPoseHandler == null) return;
             float evaluatedTime = loop && duration > 0f ? Mathf.Repeat(timeSeconds, duration) : Mathf.Clamp(timeSeconds, 0f, duration);
@@ -793,7 +809,8 @@ namespace Maoxig.RuntimeVmd
                 LastCalibratedBodyYawFromRest=LastSourceBodyYawFromRest;
                 ApplyDirectBonePose();LastAppliedHumanBoneCount=poseBindings.Count;
                 if(applyMorphs)ApplyMorphsAtFrame(frame);
-                ApplyCamera(frame);return;
+                if (applyCamera) ApplyCamera(frame);
+                return;
             }
             CopyNativePoseToProxy();
 
@@ -865,7 +882,7 @@ namespace Maoxig.RuntimeVmd
             LastTargetFootOrientationAppliedCount = 0;
             LastAppliedHumanBoneCount = poseBindings.Count;
             if (applyMorphs) ApplyMorphsAtFrame(frame);
-            ApplyCamera(frame);
+            if (applyCamera) ApplyCamera(frame);
         }
 
         private void CountSourceIkToggles(VmdMotion motion)
@@ -2361,6 +2378,7 @@ namespace Maoxig.RuntimeVmd
 
         private void DisposePlayback(bool restoreTarget)
         {
+            externalPoseFrame = -1;
             isPlaying = false;
             if (restoreTarget)
             {

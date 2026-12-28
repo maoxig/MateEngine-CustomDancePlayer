@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory=$true)][string]$PluginBuildDirectory,
     [Parameter(Mandatory=$true)][string]$CompleteBuildDirectory,
     [Parameter(Mandatory=$true)][string]$OutputDirectory,
-    [string]$Version = '0.3.0',
+    [string]$Version = '0.3.1',
     [string]$RepositoryUrl = 'https://github.com/maoxig/MateEngine-CustomDancePlayer'
 )
 $ErrorActionPreference = 'Stop'

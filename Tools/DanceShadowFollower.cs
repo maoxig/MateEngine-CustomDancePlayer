@@ -44,7 +44,6 @@ namespace CustomDancePlayer
                 nextSearch = Time.unscaledTime + 1f;
                 ApplyVisibility();
             }
-            if(dancePlayerCore!=null&&dancePlayerCore.IsPlaying&&dancePlayerCore.resourceManager.IsVmdResource)return;
             ApplyFollow();
         }
         public void ApplyFollow()

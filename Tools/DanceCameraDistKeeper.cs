@@ -35,7 +35,11 @@ public class DanceCameraDistKeeper : MonoBehaviour
     }
 
     private void LateUpdate()
-    {if(avatarHelper?.playerCore!=null && avatarHelper.playerCore.IsPlaying && avatarHelper.playerCore.resourceManager.IsVmdResource)return;ApplyFollow();}
+    {
+        var core = avatarHelper?.playerCore;
+        if (core != null && core.HasRuntimeCameraPose) return;
+        ApplyFollow();
+    }
     public void ApplyFollow()
     {
         if (DanceNativeMenus.IsOpen()) return;

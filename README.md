@@ -18,7 +18,7 @@ Download the `With-BepInEx` archive, exit the game, and extract everything besid
 
 For later updates to an existing compatible BepInEx installation, use the smaller plugin archive. See [installation instructions](docs/user/INSTALL_0.2.md).
 
-Tested on Windows x64 with GitHub X3.3 and X4.0 and Steam X3.4 and X5.0-GM. **Use [v0.3.0 or later](https://github.com/maoxig/MateEngine-CustomDancePlayer/releases/latest) on X4 or X5.** To upgrade from 0.2.x, exit the game and replace the plugin.
+Tested on Windows x64 with GitHub X3.3 and X4.0 and Steam X3.4, X5.0-GM and X5.1-2. **Use [v0.3.0 or later](https://github.com/maoxig/MateEngine-CustomDancePlayer/releases/latest) on X4 or X5.** To upgrade from 0.2.x, exit the game and replace the plugin.
 
 ## Using the player
 

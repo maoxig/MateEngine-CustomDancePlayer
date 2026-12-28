@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.3.1
+
+- Fixed the head and upper body twisting while a `.unity3d` or `.me` dance was paused on newer MateEngine builds. Your avatar can still follow the cursor according to your Look-At settings. Thanks to [Fleurlis for reporting this](https://github.com/maoxig/MateEngine-CustomDancePlayer/issues/3#issuecomment-8130680744).
+- During playback and pause, `.vmdance` and `.vmd` now follow the cursor using the same Look-At settings as `.unity3d` and `.me`. Turn off Look-At in MateEngine to keep the original head movements.
+
 ## v0.3.0
 
 ### MateEngine X4 / X5

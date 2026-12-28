@@ -14,6 +14,17 @@
 | `docs/user`、`docs/images` | 用户说明与界面截图 |
 | `docs/legacy` | 旧版使用说明 |
 
+## 接入动作源
+
+界面和快捷键都调用 `DancePlayerCore`。它负责播放状态、音频、切歌、角色接管与恢复。新增动作格式时，实现 `Core/DanceMotion.cs` 中的 `IDanceMotion` 接口，提供时长、进度、启停、定位和姿势采样，在资源准备完成后交给播放器。能复用现有动作源的容器只需接入资源加载。
+
+- `.unity3d` 和 `.me` 使用 `AnimatorMotion`。宿主裁掉 `Animator.speed` 写入接口时，暂停期间每帧用 `Update(0f)` 重建定格姿势。
+- `.vmdance` 和 `.vmd` 使用 `VmdMotion`。重定向、IK 和表情映射由 VMD 运行时处理。播放器接管身体采样后，运行时保留后段的镜头输出和回调。
+
+两条路径都进入宿主的 Dance 状态。每帧先提供当前时间的基础姿势，再由 MateEngine 按用户设置叠加 Look-At。暂停只冻结舞蹈时间和音频。不能将上一帧跟随后的结果作为下一帧的基础，也不能在跟随之后再覆盖身体。
+
+回归见 `Tests~/Integration/PlaybackEdges.cs`。用左右往返的光标输入检查播放、暂停、暂停后定位、关闭跟随和恢复播放，同时核对腿部姿势、音频与进度。
+
 ## 构建与资源
 
 构建／打包脚本使用 PowerShell 7 和 .NET SDK。用户安装包中的迁移脚本兼容 Windows PowerShell 5。
